@@ -156,7 +156,11 @@ public class ReportsV2EndToEndTests
     public async Task ATwoTableReport_IsJoinedFromOneUploadPerTable()
     {
         string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__BeforeTV.rpt", AppContext.BaseDirectory);
-        Assume.That(File.Exists(path), Is.True, "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one");
+        const string missing = "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one";
+        // Skipped without it, except where CRYSTALCMD_REQUIRE_CORPUS says it must be there (CI fetches it).
+        if (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CORPUS") == "true")
+            Assert.That(File.Exists(path), Is.True, $"{missing}: {path}");
+        Assume.That(File.Exists(path), Is.True, missing);
 
         var customer = new DataTable();
         customer.Columns.Add("Customer ID", typeof(int));

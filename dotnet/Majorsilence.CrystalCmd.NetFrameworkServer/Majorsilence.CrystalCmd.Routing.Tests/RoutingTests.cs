@@ -31,7 +31,7 @@ public class RoutingTests
     public void Rule_RefusesATemplateWhoseSubreportReadsSeveralTables()
     {
         string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__Top5USAsubCanada.rpt", AppContext.BaseDirectory);
-        Assume.That(File.Exists(path), Is.True, "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one");
+        RequireCorpusFile(path);
 
         var result = ServiceableRule.Evaluate(null, File.ReadAllBytes(path));
 
@@ -69,7 +69,7 @@ public class RoutingTests
     public void Rule_ServesATemplateThatReadsSeveralTables_OnlyWhenEachIsPushed()
     {
         string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__BeforeTV.rpt", AppContext.BaseDirectory);
-        Assume.That(File.Exists(path), Is.True, "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one");
+        RequireCorpusFile(path);
 
         var template = File.ReadAllBytes(path);
         var both = new Data();
@@ -99,6 +99,17 @@ public class RoutingTests
 
         Assert.That(result.Serviceable, Is.False);
         Assert.That(result.Reasons.Single(), Does.Contain("2 tables to subreport Sub"));
+    }
+
+    // A report from majorsilence.crystal's corpus. Without it the test is skipped, except
+    // where CRYSTALCMD_REQUIRE_CORPUS says it must be there (CI fetches it), so that a
+    // broken fetch or path cannot silently stop the test from running.
+    private static void RequireCorpusFile(string path)
+    {
+        const string message = "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one";
+        if (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CORPUS") == "true")
+            Assert.That(File.Exists(path), Is.True, $"{message}: {path}");
+        Assume.That(File.Exists(path), Is.True, message);
     }
 
     [Test]

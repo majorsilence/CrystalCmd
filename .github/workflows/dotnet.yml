@@ -82,12 +82,31 @@ jobs:
   # answers for the new worker on every pull request.
   linux-rptengine-backend:
     runs-on: ubuntu-latest
+    env:
+      # The multi-table tests need sample reports fetched below; here a missing one fails
+      # the test instead of skipping it.
+      CRYSTALCMD_REQUIRE_CORPUS: "true"
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
     - name: Setup .NET
       uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5.2.0
       with:
         dotnet-version: 10.0.x
+    # Two public reports that read several tables, which none of this repository's samples
+    # do. They are put where the tests look for them, a majorsilence.crystal checkout beside
+    # this one, from a pinned commit and checked against their hashes. Never committed here.
+    - name: Fetch the multi-table sample reports
+      run: |
+        corpus="$GITHUB_WORKSPACE/../majorsilence.crystal/tests/rpt-corpus"
+        source=https://raw.githubusercontent.com/benbrahim777/Crystal-Reports/2302f1022fc2876ff44b39a5ee11e871a50aa15c
+        mkdir -p "$corpus"
+        cd "$corpus"
+        curl -fsSL --retry 3 -o benbrahim777__BeforeTV.rpt "$source/BeforeTV.rpt"
+        curl -fsSL --retry 3 -o benbrahim777__Top5USAsubCanada.rpt "$source/Top5USAsubCanada.rpt"
+        sha256sum --check <<'SUMS'
+        a10108c902d229f7e075503b711feff32637d0fb4a8d5e2b2390d84c8b533c49  benbrahim777__BeforeTV.rpt
+        b0215282b6941a27698c138e20da8573dd7b90e2a3087b53a35ab739cb923cf4  benbrahim777__Top5USAsubCanada.rpt
+        SUMS
     - name: Build the worker
       run: dotnet build dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.RptEngineWorker/Majorsilence.CrystalCmd.RptEngineWorker.csproj --configuration Release
     - name: Test the backend
