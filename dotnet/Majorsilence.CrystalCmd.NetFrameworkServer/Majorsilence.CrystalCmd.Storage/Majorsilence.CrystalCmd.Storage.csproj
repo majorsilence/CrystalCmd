@@ -5,13 +5,19 @@
 		<ImplicitUsings>disable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<LangVersion>latest</LangVersion>
-		<IsPackable>false</IsPackable>
+		<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+		<PackageProjectUrl>https://github.com/majorsilence/CrystalCmd</PackageProjectUrl>
+		<PackageReadmeFile>Readme.md</PackageReadmeFile>
 		<Description>
 			File stores for CrystalCmd's v2 reports: a local or shared directory, any S3-compatible
 			object store (raw SigV4 over HttpClient, no SDK), and SFTP. The same provider code is kept
 			in the Fileupload repository; changes to one belong in the other.
 		</Description>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="SSH.NET" />

@@ -198,9 +198,18 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 || !contentType.MediaType.Equals(ReportsV2Api.ArrowStreamMediaType, StringComparison.OrdinalIgnoreCase))
                 return Problem(StatusCodes.Status415UnsupportedMediaType, $"A table segment is sent as {ReportsV2Api.ArrowStreamMediaType}.");
 
-            long limit = MaxSegmentBytes;
-            if (Request.ContentLength > limit)
-                return Problem(StatusCodes.Status413PayloadTooLarge, $"A segment can be at most {limit} bytes; split the table into more segments.");
+            // The report's limit is enforced as segments arrive, not only at submit, so one
+            // report cannot fill the store. A segment being replaced does not count twice.
+            string key = ReportStoreLayout.SegmentKey(id, subreport, table, segment);
+            long reportLimit = MaxReportBytes;
+            long remaining = reportLimit - await StoredTableBytes(id, except: key, ct);
+            long limit = Math.Max(0, Math.Min(MaxSegmentBytes, remaining));
+            IActionResult TooLarge() => Problem(StatusCodes.Status413PayloadTooLarge,
+                limit < MaxSegmentBytes
+                    ? $"The report's tables can total at most {reportLimit} bytes; this segment does not fit in what is left."
+                    : $"A segment can be at most {limit} bytes; split the table into more segments.");
+            if (limit == 0 || Request.ContentLength > limit)
+                return TooLarge();
 
             // Read the schema off the front of the stream before storing anything, so a body
             // that is not an Arrow stream, or has columns a report cannot bind, is refused now.
@@ -218,7 +227,6 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 return Problem(StatusCodes.Status400BadRequest, ex.Message);
             }
 
-            string key = ReportStoreLayout.SegmentKey(id, subreport, table, segment);
             using (var body = new LimitedStream(new PrefixedStream(head, Request.Body), limit))
             {
                 try
@@ -227,9 +235,18 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 }
                 catch (PayloadTooLargeException)
                 {
-                    await _store.DeleteAsync(key, CancellationToken.None);
-                    return Problem(StatusCodes.Status413PayloadTooLarge, $"A segment can be at most {limit} bytes; split the table into more segments.");
+                    await DeleteSegment(key);
+                    return TooLarge();
                 }
+            }
+
+            // Uploads running side by side each saw the same room. Whichever finishes over the
+            // report's limit is taken out again, so what stays stored is within it.
+            if (await StoredTableBytes(id, except: null, ct) > reportLimit)
+            {
+                await DeleteSegment(key);
+                return Problem(StatusCodes.Status413PayloadTooLarge,
+                    $"The report's tables can total at most {reportLimit} bytes; this segment does not fit in what is left.");
             }
 
             var info = await _store.GetInfoAsync(key, ct);
@@ -451,6 +468,22 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             if (stored == null || !string.Equals(stored.Owner ?? "", PollTokenProtector.OwnerOf(User), StringComparison.Ordinal))
                 return (null, null, Problem(StatusCodes.Status404NotFound, "No such report."));
             return (id, stored, null);
+        }
+
+        /// <summary>The bytes of every table segment the report has stored, leaving out <paramref name="except"/>.</summary>
+        private async Task<long> StoredTableBytes(string id, string except, CancellationToken ct)
+        {
+            var items = await _store.ListAsync(ReportStoreLayout.TablesPrefix(id), ct);
+            return items
+                .Where(i => i.Key != except && ReportStoreLayout.TryParseSegmentKey(id, i.Key, out _, out _, out _))
+                .Sum(i => i.Size);
+        }
+
+        private async Task DeleteSegment(string key)
+        {
+            // The column list goes first: without it the segment no longer counts as uploaded.
+            await _store.DeleteAsync(key + ".json", CancellationToken.None);
+            await _store.DeleteAsync(key, CancellationToken.None);
         }
 
         private async Task<bool> IsSubmitted(string id, CancellationToken ct)

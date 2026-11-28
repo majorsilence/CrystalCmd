@@ -235,7 +235,8 @@ everywhere:
   which only works when the API and the workers share a machine and a user.
 
 Other settings: `Storage:MaxSegmentBytes` (8 GiB), `Storage:MaxReportBytes` (64 GiB, all of
-a report's tables), `Storage:RetentionHours` (24: a report untouched this long, and not
+a report's tables, refused with `413` as soon as a segment would exceed it; it is a limit per
+report, not per user or for the store as a whole), `Storage:RetentionHours` (24: a report untouched this long, and not
 pending or rendering, is removed). On S3, add a lifecycle rule on `reports/` as well, expiring
 objects and aborting incomplete multipart uploads.
 

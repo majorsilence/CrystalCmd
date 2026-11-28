@@ -29,7 +29,8 @@ public sealed class V2Server : IAsyncDisposable
     public FileSystemFileStore Store { get; }
     public string QueueConnection { get; }
 
-    public V2Server()
+    /// <param name="settings">Further settings, as environment variables, for this server.</param>
+    public V2Server(params (string Name, string Value)[] settings)
     {
         _root = Path.Combine(Path.GetTempPath(), "crystalcmd-v2-e2e-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
@@ -43,6 +44,7 @@ public sealed class V2Server : IAsyncDisposable
         Set("Credentials__Username", User);
         Set("Credentials__Password", Password);
         Set("Routing__DefaultBackend", "RptEngine");
+        foreach (var (name, value) in settings) Set(name, value);
 
         _factory = new WebApplicationFactory<Majorsilence.CrystalCmd.Server.Program>();
         Store = new FileSystemFileStore(storeRoot);
