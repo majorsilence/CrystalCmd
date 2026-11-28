@@ -95,12 +95,15 @@ namespace Majorsilence.CrystalCmd.WorkQueues.V2
             catch (ArgumentException) { return false; }
         }
 
-        /// <summary>A report id is a GUID; anything else is refused before it becomes a key.</summary>
+        /// <summary>
+        /// A report id is a GUID; anything else is refused before it becomes a key. Returns the
+        /// parsed GUID's own text, so nothing of the caller's string is carried on.
+        /// </summary>
         public static string CheckId(string id)
         {
-            if (!Guid.TryParseExact(id, "D", out _))
+            if (!Guid.TryParseExact(id, "D", out var parsed))
                 throw new ArgumentException($"'{id}' is not a report id.", nameof(id));
-            return id.ToLowerInvariant();
+            return parsed.ToString("D");
         }
 
         public static string CheckName(string name, string what)

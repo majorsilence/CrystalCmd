@@ -19,6 +19,7 @@ using System.Data.Common;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -236,7 +237,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             await ReportStoreLayout.WriteJsonAsync(_store, key + ".json", columns, ct);
 
             _logger.LogInformation("v2 report {Id}: segment {Segment} of {Table} stored ({Bytes} bytes)", id, segment,
-                subreport == null ? table : subreport + "/" + table, info?.Size);
+                ForLog(subreport == null ? table : subreport + "/" + table), info?.Size);
             return Json(StatusCodes.Status201Created, new TableInfoV2
             {
                 TableName = table,
@@ -305,7 +306,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             {
                 var defaultBackend = BackendRouter.ParseDefault(_configuration[BackendRouter.DefaultBackendSetting]);
                 route = BackendRouter.Route(data, template, defaultBackend, tables.Select(t => (t.SubReportName, t.TableName)));
-                _logger.LogInformation("v2 report {Id} routed to {Backend}: {Reason}", id, route.Backend, route.Reason);
+                _logger.LogInformation("v2 report {Id} routed to {Backend}: {Reason}", id, route.Backend, ForLog(route.Reason));
             }
             catch (BackendRefusedException ex)
             {
@@ -334,7 +335,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             }
             catch (DbException ex)
             {
-                _logger.LogInformation("v2 report {Id}: a second submit lost the race: {Message}", id, ex.Message);
+                _logger.LogInformation("v2 report {Id}: a second submit lost the race: {Message}", id, ForLog(ex.Message));
                 return Problem(StatusCodes.Status409Conflict, "The report has already been submitted.");
             }
 
@@ -556,8 +557,13 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
         private async Task TryDeleteReport(string id)
         {
             try { await _store.DeletePrefixAsync(ReportStoreLayout.Prefix(id), CancellationToken.None); }
-            catch (Exception ex) { _logger.LogWarning("v2 report {Id}: could not remove a refused report: {Message}", id, ex.Message); }
+            catch (Exception ex) { _logger.LogWarning("v2 report {Id}: could not remove a refused report: {Message}", id, ForLog(ex.Message)); }
         }
+
+        // Table names come from the URL, and routing reasons and exception messages can quote
+        // names from an uploaded template: none may start a new line in the log.
+        private static string ForLog(string value) =>
+            Regex.Replace(value ?? "", @"[\p{C}\u2028\u2029]", " ");
 
         private IActionResult Json(int statusCode, object value) =>
             new ContentResult

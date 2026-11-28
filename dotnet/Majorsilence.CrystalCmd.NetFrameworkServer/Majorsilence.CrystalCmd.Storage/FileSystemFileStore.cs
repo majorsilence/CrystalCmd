@@ -32,11 +32,13 @@ namespace Majorsilence.CrystalCmd.Storage
             FileStoreKey.Validate(key);
             var full = Path.GetFullPath(Path.Combine(_root, key.Replace('/', Path.DirectorySeparatorChar)));
             // Validate already refuses '..'; this is the belt to its braces.
-            var rootWithSep = _root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            if (!full.StartsWith(rootWithSep, StringComparison.Ordinal))
+            if (!IsInsideRoot(full))
                 throw new ArgumentException($"Key '{key}' resolves outside the store.", nameof(key));
             return full;
         }
+
+        private bool IsInsideRoot(string fullPath) =>
+            fullPath.StartsWith(_root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
         private string FolderOf(string prefix)
         {
