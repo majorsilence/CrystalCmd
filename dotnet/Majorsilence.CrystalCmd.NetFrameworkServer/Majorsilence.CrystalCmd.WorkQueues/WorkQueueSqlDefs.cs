@@ -19,6 +19,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
         private readonly string _markAsCompletedSql;
         private readonly string _cleanupWorkQueueSql;
         private readonly string _cleanupGeneratedReportsSql;
+        private readonly string _renewLeaseSql;
 
         public string EnqueueSql => _enqueueSql;
         public string DequeueSql => _dequeueSql;
@@ -31,6 +32,12 @@ namespace Majorsilence.CrystalCmd.WorkQueues
         public string MarkAsCompletedSql => _markAsCompletedSql;
         public string CleanupWorkQueueSql => _cleanupWorkQueueSql;
         public string CleanupGeneratedReportsSql => _cleanupGeneratedReportsSql;
+
+        /// <summary>
+        /// Extends the lease of an item still held under <c>@p_lockid</c>; affects no row once
+        /// the lease has passed to another worker or the item has finished.
+        /// </summary>
+        public string RenewLeaseSql => _renewLeaseSql;
 
         public WorkQueueSqlDefs(SqlType sqlType)
         {
@@ -60,6 +67,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                 _dequeueByIdSql = @"
                     SELECT TOP 1 * FROM dbo.workqueue
                     WHERE Id = @p_id;";
+                _renewLeaseSql = @"UPDATE dbo.workqueue
+                    SET lockeduntilutc = @p_lockeduntilutc
+                    WHERE id = @p_id AND lockid = @p_lockid AND status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM dbo.generatedreports WHERE id = @p_id";
                 // Release the lease so the item is immediately retryable, and once the
                 // retries are exhausted park it as Failed with a timeprocessedutc so the
@@ -74,7 +84,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                                       THEN @p_timeprocessedutc ELSE timeprocessedutc END,
                         lockid = NULL,
                         lockeduntilutc = NULL
-                    WHERE Id = @p_id;";
+                    WHERE Id = @p_id AND lockid = @p_lockid;";
                 _generatedReportInsertSql = @"INSERT INTO dbo.generatedreports (id, format, generatedutc, filecontent, filename, metadata)
                     VALUES (@p_id, @p_format, @p_generatedutc, @p_filecontent, @p_filename, @p_metadata);";
                 _migrateWorkeQueueSql = @"-- SQL Server
@@ -137,7 +147,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                         timeprocessedutc = @p_timeprocessedutc,
                         lockid = NULL,
                         lockeduntilutc = NULL
-                    WHERE id = @p_id;";
+                    WHERE id = @p_id AND lockid = @p_lockid;";
 
                 // delete completed or failed items older than a 30 minutes.
                 // Deleted in small batches: a single unbounded delete escalates to a table
@@ -187,6 +197,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                 _dequeueByIdSql = @"
                     SELECT * FROM public.workqueue
                     WHERE id=@p_id;";
+                _renewLeaseSql = @"UPDATE public.workqueue
+                    SET lockeduntilutc = @p_lockeduntilutc
+                    WHERE id = @p_id AND lockid = @p_lockid AND status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM public.generatedreports WHERE id = @p_id;";
                 _updateFailureCountSql = @"UPDATE public.workqueue
                     SET retrycount = retrycount + 1,
@@ -197,7 +210,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                                       THEN @p_timeprocessedutc ELSE timeprocessedutc END,
                         lockid = NULL,
                         lockeduntilutc = NULL
-                    WHERE id = @p_id;";
+                    WHERE id = @p_id AND lockid = @p_lockid;";
                 _generatedReportInsertSql = @"INSERT INTO public.generatedreports (id, format, generatedutc, filecontent, filename, metadata)
                     VALUES (@p_id, @p_format, @p_generatedutc, @p_filecontent, @p_filename, @p_metadata);";
                 _migrateWorkeQueueSql = @"-- PostgreSQL
@@ -279,7 +292,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                         timeprocessedutc = @p_timeprocessedutc,
                         lockid = NULL,
                         lockeduntilutc = NULL
-                    WHERE id = @p_id;";
+                    WHERE id = @p_id AND lockid = @p_lockid;";
                 // Deleted in batches so a large backlog does not hold locks (and bloat the
                 // WAL) in one long statement; lock_timeout makes a contended pass give up
                 // and retry on the next cycle.
@@ -351,6 +364,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                     RETURNING *;";
                 _dequeueByIdSql = @"SELECT * FROM WorkQueue
                     WHERE id=@p_id";
+                _renewLeaseSql = @"UPDATE WorkQueue
+                    SET LockedUntilUtc = @p_lockeduntilutc
+                    WHERE Id = @p_id AND LockId = @p_lockid AND Status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM generatedreports WHERE Id = @p_id";
                 _updateFailureCountSql = @"UPDATE workqueue
                     SET retrycount = retrycount + 1,
@@ -361,7 +377,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                                       THEN @p_timeprocessedutc ELSE timeprocessedutc END,
                         lockid = NULL,
                         lockeduntilutc = NULL
-                    WHERE id = @p_id;";
+                    WHERE id = @p_id AND lockid = @p_lockid;";
                 _generatedReportInsertSql = @"INSERT INTO generatedreports (id, format, generatedutc, filecontent, filename, metadata)
                     VALUES (@p_id, @p_format, @p_generatedutc, @p_filecontent, @p_filename, @p_metadata);";
                 _migrateWorkeQueueSql = @"-- SQLite
@@ -399,7 +415,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                         TimeProcessedUtc = @p_timeprocessedutc,
                         LockId = NULL,
                         LockedUntilUtc = NULL
-                    WHERE Id = @p_id;";
+                    WHERE Id = @p_id AND LockId = @p_lockid;";
                 _cleanupWorkQueueSql = @"DELETE FROM WorkQueue
                     WHERE TimeProcessedUtc < datetime('now', '-30 minutes') AND (status != 1 and status != 2);";
                 _cleanupGeneratedReportsSql = @"DELETE FROM generatedreports

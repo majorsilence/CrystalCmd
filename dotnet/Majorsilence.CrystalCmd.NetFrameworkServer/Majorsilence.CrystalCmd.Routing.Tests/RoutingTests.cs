@@ -43,16 +43,62 @@ public class RoutingTests
     public void Rule_ReadsTheRequestToo_AndNamesEveryReason()
     {
         var data = new Data { ExportAs = ExportTypes.WordDoc };
-        data.AddData("A", "X\nString\n\"1\"\n");
-        data.AddData("B", "X\nString\n\"1\"\n");
         data.SetEmptyTable("Sub", "T");
         data.SubReportDataTables.Add(new SubReports { ReportName = "Sub.rpt", TableName = "U", DataTable = "X\nString\n\"1\"\n" });
 
         var result = ServiceableRule.Evaluate(data, Template("thereport.rpt"));
 
         Assert.That(result.Serviceable, Is.False);
-        Assert.That(result.Reasons, Has.Count.EqualTo(3));
-        Assert.That(result.ToString(), Does.Contain("2 tables").And.Contain("subreport").And.Contain("WordDoc"));
+        Assert.That(result.Reasons, Has.Count.EqualTo(2));
+        Assert.That(result.ToString(), Does.Contain("2 tables to subreport Sub").And.Contain("WordDoc"));
+    }
+
+    // Roadmap 3.3 (#68): the backend joins one table per Crystal table with the template's
+    // links, so a main report on several tables is served.
+    [Test]
+    public void Rule_ServesSeveralMainReportTables()
+    {
+        var data = new Data();
+        data.AddData("A", "X\nString\n\"1\"\n");
+        data.AddData("B", "X\nString\n\"1\"\n");
+
+        Assert.That(ServiceableRule.Evaluate(data, Template("thereport.rpt")).Serviceable, Is.True);
+    }
+
+    [Test]
+    public void Rule_ServesATemplateThatReadsSeveralTables_OnlyWhenEachIsPushed()
+    {
+        string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__BeforeTV.rpt", AppContext.BaseDirectory);
+        Assume.That(File.Exists(path), Is.True, "needs a majorsilence.crystal checkout with its corpus downloaded, beside this one");
+
+        var template = File.ReadAllBytes(path);
+        var both = new Data();
+        both.AddData("Customer", "X\nString\n\"1\"\n");
+        both.SetEmptyTable("Orders");
+        var one = new Data();
+        one.AddData("Orders", "X\nString\n\"1\"\n");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ServiceableRule.Evaluate(both, template).Serviceable, Is.True, ServiceableRule.Evaluate(both, template).ToString());
+            Assert.That(ServiceableRule.Evaluate(new Data(), template, new (string?, string)[] { (null, "Customer"), (null, "Orders") }).Serviceable,
+                Is.True, "v2's uploaded tables count");
+            Assert.That(ServiceableRule.Evaluate(one, template).ToString(), Does.Contain("reads 2 tables and the request pushes 1"));
+            Assert.That(ServiceableRule.Evaluate(new Data(), template).Serviceable, Is.False);
+            Assert.That(ServiceableRule.Evaluate(null, template).Serviceable, Is.False, "an analysis is routed as before");
+        });
+    }
+
+    // A v2 request's tables are uploaded beside the request; the rule counts them too.
+    [Test]
+    public void Rule_CountsUploadedSubreportTables()
+    {
+        var uploaded = new (string?, string)[] { (null, "Orders"), (null, "Customer"), ("Sub.rpt", "A"), ("Sub", "B") };
+
+        var result = ServiceableRule.Evaluate(new Data(), Template("thereport.rpt"), uploaded);
+
+        Assert.That(result.Serviceable, Is.False);
+        Assert.That(result.Reasons.Single(), Does.Contain("2 tables to subreport Sub"));
     }
 
     [Test]
@@ -101,17 +147,15 @@ public class RoutingTests
     public void Router_AutoFollowsTheRule_AndSaysWhy()
     {
         var serviceable = BackendRouter.Route(new Data(), Template("the_dotnet_dataset_report.rpt"), RenderBackend.Auto);
-        var twoTables = new Data();
-        twoTables.AddData("A", "X\nString\n\"1\"\n");
-        twoTables.AddData("B", "X\nString\n\"1\"\n");
-        var not = BackendRouter.Route(twoTables, Template("the_dotnet_dataset_report.rpt"), RenderBackend.Auto);
+        var wordDoc = new Data { ExportAs = ExportTypes.WordDoc };
+        var not = BackendRouter.Route(wordDoc, Template("the_dotnet_dataset_report.rpt"), RenderBackend.Auto);
 
         Assert.Multiple(() =>
         {
             Assert.That(serviceable.Backend, Is.EqualTo(RenderBackend.RptEngine));
             Assert.That(serviceable.Reason, Does.Contain("serviceable rule"));
             Assert.That(not.Backend, Is.EqualTo(RenderBackend.Crystal));
-            Assert.That(not.Reason, Does.Contain("2 tables"));
+            Assert.That(not.Reason, Does.Contain("WordDoc"));
         });
     }
 

@@ -16,12 +16,30 @@ using Microsoft.Extensions.Logging;
 
 namespace Majorsilence.CrystalCmd.Server.Common
 {
-    public class Exporter : CrystalCmd.Common.IReportExporter
+    public class Exporter : CrystalCmd.Common.IReportExporter, CrystalCmd.Common.IStreamingReportExporter
     {
         private readonly ILogger _logger;
         public Exporter(ILogger logger)
         {
             _logger = logger;
+        }
+
+        /// <summary>
+        /// A v2 report: tables from Arrow segment files, and the output exported straight to
+        /// its file rather than read back into memory.
+        /// </summary>
+        public CrystalCmd.Common.ReportFileExport ExportToFile(string reportPath, CrystalCmd.Common.Data data,
+            IReadOnlyList<CrystalCmd.Common.TableSource> tables, string outputPathWithoutExtension)
+        {
+            var format = ResolveFormat(data.ExportAs);
+            string path = outputPathWithoutExtension + "." + format.Item2;
+            var crystalWrapper = new CrystalDocumentWrapper(_logger);
+            using (var reportClientDocument = crystalWrapper.Create(reportPath, data, tables))
+            {
+                reportClientDocument.ExportToDisk(format.Item1, path);
+                reportClientDocument.Close();
+            }
+            return new CrystalCmd.Common.ReportFileExport(path, format.Item2, format.Item3);
         }
 
         public CrystalCmd.Common.ReportExport Export(string reportPath, CrystalCmd.Common.Data data)
@@ -47,7 +65,8 @@ namespace Majorsilence.CrystalCmd.Server.Common
             }
         }
 
-        private Tuple<byte[], string, string> Export(CrystalCmd.Common.ExportTypes expFormatType, ReportDocument rpt)
+        /// <summary>The Crystal export format, file extension and media type for an export type.</summary>
+        private static Tuple<CrystalDecisions.Shared.ExportFormatType, string, string> ResolveFormat(CrystalCmd.Common.ExportTypes expFormatType)
         {
             CrystalDecisions.Shared.ExportFormatType exp;
             string fileExt;
@@ -101,6 +120,16 @@ namespace Majorsilence.CrystalCmd.Server.Common
                     mimetype = "application/pdf";
                     break;
             }
+
+            return Tuple.Create(exp, fileExt, mimetype);
+        }
+
+        private Tuple<byte[], string, string> Export(CrystalCmd.Common.ExportTypes expFormatType, ReportDocument rpt)
+        {
+            var format = ResolveFormat(expFormatType);
+            var exp = format.Item1;
+            string fileExt = format.Item2;
+            string mimetype = format.Item3;
 
             string workingDir = WorkingFolder.GetMajorsilenceTempFolder();
             System.IO.Directory.CreateDirectory(workingDir);

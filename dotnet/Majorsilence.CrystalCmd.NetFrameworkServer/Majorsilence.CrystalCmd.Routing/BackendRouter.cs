@@ -48,7 +48,9 @@ public static class BackendRouter
 
     /// <param name="data">The request; null for an analysis, which has only a template.</param>
     /// <param name="defaultBackend">The server's default, used when the request names none.</param>
-    public static RoutingDecision Route(Data? data, byte[] template, RenderBackend defaultBackend)
+    /// <param name="uploadedTables">A v2 request's uploaded tables: each one's subreport (null for the main report) and name.</param>
+    public static RoutingDecision Route(Data? data, byte[] template, RenderBackend defaultBackend,
+        IEnumerable<(string? SubReportName, string TableName)>? uploadedTables = null)
     {
         var requested = data?.Backend;
         var backend = requested ?? defaultBackend;
@@ -61,7 +63,7 @@ public static class BackendRouter
 
             case RenderBackend.RptEngine:
             {
-                var serviceability = ServiceableRule.Evaluate(data, template);
+                var serviceability = ServiceableRule.Evaluate(data, template, uploadedTables);
                 if (!serviceability.Serviceable)
                     throw new BackendRefusedException(RenderBackend.RptEngine, serviceability);
                 return new RoutingDecision(RenderBackend.RptEngine, $"RptEngine, chosen by {origin}");
@@ -69,7 +71,7 @@ public static class BackendRouter
 
             case RenderBackend.Auto:
             {
-                var serviceability = ServiceableRule.Evaluate(data, template);
+                var serviceability = ServiceableRule.Evaluate(data, template, uploadedTables);
                 return serviceability.Serviceable
                     ? new RoutingDecision(RenderBackend.RptEngine, "RptEngine, by the serviceable rule")
                     : new RoutingDecision(RenderBackend.Crystal, $"Crystal, because {serviceability}");

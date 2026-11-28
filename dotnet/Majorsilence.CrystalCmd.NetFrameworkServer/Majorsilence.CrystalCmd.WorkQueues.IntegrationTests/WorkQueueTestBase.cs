@@ -9,7 +9,7 @@ public abstract class WorkQueueTestBase
     // Each test gets its own channel so rows from parallel tests don't interfere.
     protected string Channel { get; private set; } = string.Empty;
 
-    protected abstract WorkQueue CreateQueue(string channel, int leaseMinutes);
+    protected abstract WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null);
 
     protected WorkQueue CreateQueue(string channel) => CreateQueue(channel, WorkQueue.DefaultLeaseMinutes);
 
@@ -343,6 +343,84 @@ public abstract class WorkQueueTestBase
     }
 
     // -------------------------------------------------------------------------
+    // Lease heartbeat
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public async Task ALongRunningItem_KeepsItsLease_AndIsNotReclaimedByAnotherWorker()
+    {
+        // A 2 second lease renewed every 300 ms, on an item that takes 5 seconds.
+        var holder = CreateQueue(Channel, 0, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(300));
+        var other = CreateQueue(Channel, 0, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(300));
+        var itemId = Guid.NewGuid().ToString();
+        await holder.Enqueue(MakeQueueItem(itemId));
+
+        var started = new TaskCompletionSource();
+        var holding = holder.Dequeue(async workItem =>
+        {
+            started.SetResult();
+            await Task.Delay(TimeSpan.FromSeconds(5));
+            return MakeReport(workItem.Id);
+        });
+        await started.Task;
+
+        // Well past the original lease: without renewal this worker would take the item.
+        await Task.Delay(TimeSpan.FromSeconds(3.5));
+        bool reclaimed = false;
+        await other.Dequeue(async workItem =>
+        {
+            reclaimed = true;
+            return MakeReport(workItem.Id);
+        });
+
+        await holding;
+        Assert.That(reclaimed, Is.False, "the renewed lease kept the item with its holder");
+        var (_, status, _) = await holder.Get(itemId);
+        Assert.That(status, Is.EqualTo(WorkItemStatus.Completed));
+    }
+
+    [Test]
+    public async Task AWorkerWhoseLeaseLapsed_CannotOverwriteTheResultOfTheWorkerThatReclaimedIt()
+    {
+        // No heartbeat and a one second lease: the first worker loses the item while working.
+        var stale = CreateQueue(Channel, 0, TimeSpan.FromSeconds(1), TimeSpan.Zero);
+        var fresh = CreateQueue(Channel, 0, TimeSpan.FromMinutes(5), TimeSpan.Zero);
+        var itemId = Guid.NewGuid().ToString();
+        await stale.Enqueue(MakeQueueItem(itemId));
+
+        var reclaimedAndDone = new TaskCompletionSource();
+        var staleRun = stale.Dequeue(async workItem =>
+        {
+            await reclaimedAndDone.Task;
+            return MakeReport(workItem.Id, new byte[] { 6, 6, 6 });
+        });
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        await fresh.Dequeue(async workItem => MakeReport(workItem.Id, new byte[] { 7 }));
+        reclaimedAndDone.SetResult();
+
+        Assert.ThrowsAsync<LeaseLostException>(async () => await staleRun);
+        var (report, status, _) = await fresh.Get(itemId);
+        Assert.That(status, Is.EqualTo(WorkItemStatus.Completed));
+        Assert.That(report!.FileContent, Is.EqualTo(new byte[] { 7 }), "the reclaiming worker's result stands");
+    }
+
+    [Test]
+    public async Task RenewLease_IsRefused_ForALockIdThatDoesNotHoldTheItem()
+    {
+        var queue = CreateQueue(Channel);
+        var itemId = Guid.NewGuid().ToString();
+        await queue.Enqueue(MakeQueueItem(itemId));
+        await queue.Dequeue(async workItem =>
+        {
+            Assert.That(await queue.RenewLease(workItem.Id, workItem.LockId!), Is.True, "the holder renews");
+            Assert.That(await queue.RenewLease(workItem.Id, Guid.NewGuid().ToString()), Is.False, "anyone else does not");
+            return MakeReport(workItem.Id);
+        });
+        Assert.That(await queue.RenewLease(itemId, Guid.NewGuid().ToString()), Is.False, "nor once it is completed");
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
@@ -353,12 +431,12 @@ public abstract class WorkQueueTestBase
         Data = null!
     };
 
-    private static GeneratedReportPoco MakeReport(string id) => new()
+    private static GeneratedReportPoco MakeReport(string id, byte[]? content = null) => new()
     {
         Id = id,
         Format = "pdf",
         GeneratedUtc = DateTime.UtcNow,
-        FileContent = new byte[] { 1, 2, 3 },
+        FileContent = content ?? new byte[] { 1, 2, 3 },
         FileName = "test.pdf"
     };
 }

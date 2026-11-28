@@ -9,6 +9,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\Majorsilence.CrystalCmd.Common\Majorsilence.CrystalCmd.Common.csproj" />
+		<ProjectReference Include="..\Majorsilence.CrystalCmd.Storage\Majorsilence.CrystalCmd.Storage.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

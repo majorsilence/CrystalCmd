@@ -22,33 +22,44 @@ public sealed class Serviceability
 
 /// <summary>
 /// The serviceable rule: whether the Majorsilence.Crystal backend can render a request
-/// correctly today. It reads the request (tables, subreport data, export type) and parses
-/// the template (how many tables it reads, whether a subreport reads its own, cross-tabs,
-/// charts). Parsing a template takes milliseconds, so this runs when the request arrives.
+/// correctly today. It reads the request (subreport data, export type) and parses the
+/// template (how many tables the report and its subreports read, cross-tabs, charts). A main
+/// report on several tables is served when the request pushes a table for each: the backend
+/// joins them with the links the template records. With fewer, it is not: a lone table would
+/// be taken for the already joined data, where Crystal binds it to the one table it names. Parsing a template takes milliseconds, so this runs when the request arrives.
 /// The worker applies the request half again when it renders, as the last line of defence.
 /// </summary>
 public static class ServiceableRule
 {
-    public static Serviceability Evaluate(Data? data, byte[] template)
+    /// <param name="uploadedTables">
+    /// Tables a v2 request uploaded beside <paramref name="data"/>: each one's subreport
+    /// (null for the main report) and name.
+    /// </param>
+    public static Serviceability Evaluate(Data? data, byte[] template,
+        IEnumerable<(string? SubReportName, string TableName)>? uploadedTables = null)
     {
         if (template is null) throw new ArgumentNullException(nameof(template));
         var reasons = new List<string>();
-        RequestReasons(data, reasons);
-        TemplateReasons(template, reasons);
+        var uploaded = uploadedTables?.ToList();
+        RequestReasons(data, reasons, uploaded);
+        int? mainTables = data is null
+            ? null
+            : data.DataTables.Count + data.EmptyDataTables.Count + (uploaded?.Count(t => string.IsNullOrEmpty(t.SubReportName)) ?? 0);
+        TemplateReasons(template, reasons, mainTables);
         return new Serviceability(reasons);
     }
 
     /// <summary>The request half of the rule, with no template needed.</summary>
-    public static void RequestReasons(Data? data, List<string> reasons)
+    public static void RequestReasons(Data? data, List<string> reasons,
+        IEnumerable<(string? SubReportName, string TableName)>? uploadedTables = null)
     {
         if (data is null) return;
 
-        int tables = data.DataTables.Count + data.EmptyDataTables.Count;
-        if (tables > 1)
-            reasons.Add($"the request carries {tables} tables and the backend renders from one flattened table");
-        // A subreport takes one flattened table, as the main report does.
-        foreach (var crowded in data.SubReportDataTables.Concat(data.EmptySubReportDataTables)
-                     .GroupBy(s => BareName(s.ReportName), StringComparer.OrdinalIgnoreCase)
+        // A subreport takes one flattened table. The main report takes several, joined.
+        var subreportTables = data.SubReportDataTables.Concat(data.EmptySubReportDataTables).Select(s => s.ReportName)
+            .Concat((uploadedTables ?? []).Where(t => !string.IsNullOrEmpty(t.SubReportName)).Select(t => t.SubReportName));
+        foreach (var crowded in subreportTables
+                     .GroupBy(BareName, StringComparer.OrdinalIgnoreCase)
                      .Where(g => g.Count() > 1))
             reasons.Add($"the request pushes {crowded.Count()} tables to subreport {crowded.Key} and the backend renders a subreport from one flattened table");
         switch (data.ExportAs)
@@ -62,7 +73,8 @@ public static class ServiceableRule
     }
 
     /// <summary>The template half of the rule: its shape, from a parse.</summary>
-    public static void TemplateReasons(byte[] template, List<string> reasons)
+    /// <param name="pushedMainTables">How many tables the request pushes the main report; null for an analysis.</param>
+    public static void TemplateReasons(byte[] template, List<string> reasons, int? pushedMainTables = null)
     {
         ParseResult parsed;
         try
@@ -83,8 +95,10 @@ public static class ServiceableRule
 
         var report = parsed.Report;
         int tableCount = TableCount(report);
-        if (tableCount > 1)
-            reasons.Add($"the report reads {tableCount} tables and the backend renders from one flattened table");
+        if (tableCount > 1 && (pushedMainTables is null || pushedMainTables < tableCount))
+            reasons.Add(pushedMainTables is null
+                ? $"the report reads {tableCount} tables"
+                : $"the report reads {tableCount} tables and the request pushes {pushedMainTables}; the backend joins one pushed table per report table");
 
         foreach (var sub in AllSubreports(report).Where(s => s.Report is not null))
         {

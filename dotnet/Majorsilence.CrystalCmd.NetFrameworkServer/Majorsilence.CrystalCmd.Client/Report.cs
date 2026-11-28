@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 
 namespace Majorsilence.CrystalCmd.Client
 {
+    [System.Obsolete("Calls the v1 /export endpoints, which send tables as CSV in one request. Use ReportV2Client (/v2/reports) for tables of any size.")]
     public class Report : IReport
     {
         readonly string baseUrl;

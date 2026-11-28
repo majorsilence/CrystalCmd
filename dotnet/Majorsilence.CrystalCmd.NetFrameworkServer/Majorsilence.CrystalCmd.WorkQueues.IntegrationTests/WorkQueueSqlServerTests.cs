@@ -14,10 +14,10 @@ public class WorkQueueSqlServerTests : WorkQueueTestBase
         }
     }
 
-    protected override WorkQueue CreateQueue(string channel, int leaseMinutes)
+    protected override WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null)
     {
         var sqlDefs = new WorkQueueSqlDefs(SqlType.SqlServer);
         return new WorkQueue(sqlDefs, SqlType.SqlServer,
-            ContainerSetup.SqlServer!.GetConnectionString(), channel, leaseMinutes);
+            ContainerSetup.SqlServer!.GetConnectionString(), channel, leaseMinutes, leaseDuration, heartbeat);
     }
 }

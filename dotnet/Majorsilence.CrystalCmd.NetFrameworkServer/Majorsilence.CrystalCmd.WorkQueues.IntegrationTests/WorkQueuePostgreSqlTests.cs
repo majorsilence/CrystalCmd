@@ -14,10 +14,10 @@ public class WorkQueuePostgreSqlTests : WorkQueueTestBase
         }
     }
 
-    protected override WorkQueue CreateQueue(string channel, int leaseMinutes)
+    protected override WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null)
     {
         var sqlDefs = new WorkQueueSqlDefs(SqlType.PostgreSQL);
         return new WorkQueue(sqlDefs, SqlType.PostgreSQL,
-            ContainerSetup.PostgreSql!.GetConnectionString(), channel, leaseMinutes);
+            ContainerSetup.PostgreSql!.GetConnectionString(), channel, leaseMinutes, leaseDuration, heartbeat);
     }
 }

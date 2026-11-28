@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFrameworks>net48;net8.0;net10.0</TargetFrameworks>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<LangVersion>latest</LangVersion>
+		<IsPackable>false</IsPackable>
+		<Description>
+			File stores for CrystalCmd's v2 reports: a local or shared directory, any S3-compatible
+			object store (raw SigV4 over HttpClient, no SDK), and SFTP. The same provider code is kept
+			in the Fileupload repository; changes to one belong in the other.
+		</Description>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="SSH.NET" />
+	</ItemGroup>
+
+	<ItemGroup Condition=" '$(TargetFramework)' == 'net48' ">
+		<Reference Include="System.Net.Http" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<InternalsVisibleTo Include="Majorsilence.CrystalCmd.V2.Tests" />
+	</ItemGroup>
+
+</Project>

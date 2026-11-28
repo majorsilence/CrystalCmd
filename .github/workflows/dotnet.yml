@@ -94,6 +94,10 @@ jobs:
       run: dotnet test dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.RptEngine.Tests/Majorsilence.CrystalCmd.RptEngine.Tests.csproj --configuration Release --logger "nunit"
     - name: Test the routing
       run: dotnet test dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.Routing.Tests/Majorsilence.CrystalCmd.Routing.Tests.csproj --configuration Release --logger "nunit"
+    # The v2 reports API end to end (server, RptEngine worker, client), the Arrow format, and
+    # the file stores against real servers: RustFS for S3 and OpenSSH for SFTP, in containers.
+    - name: Test the v2 API and file stores
+      run: dotnet test dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.V2.Tests/Majorsilence.CrystalCmd.V2.Tests.csproj --configuration Release --logger "nunit"
     # The image the worker ships in: no Wine and no SAP runtime. Run as a deployment would,
     # read-only with no capabilities, until its health check has rendered the bundled sample.
     - name: Build the worker image

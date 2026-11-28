@@ -42,6 +42,16 @@ namespace Majorsilence.CrystalCmd.Server.Common
 
         public ReportDocument Create(string reportPath, CrystalCmd.Common.Data datafile)
         {
+            return Create(reportPath, datafile, null);
+        }
+
+        /// <summary>
+        /// A report with v2 tables: each is Arrow segment files, loaded into a DataTable and
+        /// bound where a v1 CSV table of the same name would be.
+        /// </summary>
+        public ReportDocument Create(string reportPath, CrystalCmd.Common.Data datafile,
+            IReadOnlyList<CrystalCmd.Common.TableSource> tables)
+        {
             _traceId = SanitizeForLog(datafile.TraceId);
             ReportDocument reportClientDocument=null;
             try
@@ -50,7 +60,7 @@ namespace Majorsilence.CrystalCmd.Server.Common
 
                 //reportClientDocument.ReportAppServer = "inproc:jrc";
                 reportClientDocument.Load(reportPath);
-                ProcessReport(reportClientDocument, datafile);
+                ProcessReport(reportClientDocument, datafile, tables ?? Array.Empty<CrystalCmd.Common.TableSource>());
                 return reportClientDocument;
             }
             catch(Exception ex)
@@ -61,7 +71,8 @@ namespace Majorsilence.CrystalCmd.Server.Common
                 throw;
             }
         }
-        private void ProcessReport(ReportDocument reportClientDocument, CrystalCmd.Common.Data datafile) { 
+        private void ProcessReport(ReportDocument reportClientDocument, CrystalCmd.Common.Data datafile,
+            IReadOnlyList<CrystalCmd.Common.TableSource> streamedTables) { 
 
             if (!string.IsNullOrWhiteSpace(datafile.RecordSelectionFormula))
             {
@@ -87,6 +98,29 @@ namespace Majorsilence.CrystalCmd.Server.Common
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error while setting data source {TraceId}", _traceId);
+                }
+            }
+
+            // v2 tables. Bound before parameters, as the CSV tables are: setting a data source
+            // after a parameter value can clear it.
+            foreach (var table in streamedTables)
+            {
+                if (table.IsSubReport) continue;
+                try
+                {
+                    DataTable dt = CrystalCmd.Common.V2.ArrowTableLoader.Load(table.SegmentPaths, table.TableName);
+                    if (int.TryParse(table.TableName, out int idx))
+                    {
+                        SetDataSource(idx, dt, reportClientDocument);
+                    }
+                    else
+                    {
+                        SetDataSource(table.TableName, dt, reportClientDocument);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error while setting data source {TableName} {TraceId}", table.TableName, _traceId);
                 }
             }
 
@@ -128,6 +162,28 @@ namespace Majorsilence.CrystalCmd.Server.Common
                 {
                     _logger.LogError(ex, "Error while setting sub report ({ReportName}) data source ({TableName}) {TraceId}", 
                         table.ReportName, table.TableName, _traceId);
+                }
+            }
+
+            foreach (var table in streamedTables)
+            {
+                if (!table.IsSubReport) continue;
+                try
+                {
+                    DataTable dt = CrystalCmd.Common.V2.ArrowTableLoader.Load(table.SegmentPaths, table.TableName);
+                    if (int.TryParse(table.TableName, out int idx))
+                    {
+                        SetSubReport(table.SubReportName, idx, dt, reportClientDocument);
+                    }
+                    else
+                    {
+                        SetSubReport(table.SubReportName, table.TableName, dt, reportClientDocument);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error while setting sub report ({ReportName}) data source ({TableName}) {TraceId}",
+                        table.SubReportName, table.TableName, _traceId);
                 }
             }
 

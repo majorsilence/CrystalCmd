@@ -12,7 +12,13 @@
 			Originally was designed as toy, a proof of concept, to see if mono and now .net core apps can generate basic crystal reports on linux using a java implementation.
 		</Description>
 		<PackageReadmeFile>Readme.md</PackageReadmeFile>
+		<LangVersion>latest</LangVersion>
 	</PropertyGroup>
+	<ItemGroup>
+		<!-- The v2 table format: Apache Arrow IPC streams, read and written in record batches. -->
+		<PackageReference Include="Apache.Arrow" />
+		<PackageReference Include="Newtonsoft.Json" />
+	</ItemGroup>
 	<ItemGroup>
 		<None Include="..\..\Readme.md" Pack="true" PackagePath="\" />
 	</ItemGroup>

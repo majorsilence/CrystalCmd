@@ -133,6 +133,136 @@ from the `CRYSTALCMD_USERNAME` / `CRYSTALCMD_PASSWORD` environment variables (it
 requests when they are unset). It is still a proof of concept — keep it behind an
 authenticating, TLS-terminating reverse proxy and do not expose it directly.
 
+# v2 reports API: tables of any size
+
+`/export` and `/export/poll` send every table as CSV inside one JSON request, which the
+server holds in memory and stores in the queue database. That caps a request at the server's
+body limit (100 MB by default) and costs several copies of the data on the way. They keep
+working but are deprecated: their responses carry `Deprecation: true` and a
+`Link: </v2/reports>; rel="successor-version"` header, and the .NET client's `Report`
+classes are marked `[Obsolete]`.
+
+`/v2/reports` is built for tables of 10 GB and more:
+
+- **Tables are [Apache Arrow](https://arrow.apache.org/) IPC streams**
+  (`application/vnd.apache.arrow.stream`): typed, columnar, written and read a record batch
+  at a time, with libraries for every common language (pyarrow, Arrow Java, arrow-js, Go…).
+- **Each table is uploaded in segments**, each a complete Arrow stream, each its own
+  request. A dropped connection costs one segment, not the whole upload, and no request is
+  larger than a segment, so proxies with body limits are not a problem.
+- **Nothing is held in memory or in the database.** Segments stream from the request
+  straight into a shared file store; the queue row carries only their keys. The worker
+  downloads them to its local disk, renders, and uploads the output, which is downloaded
+  from the store with `Range` support.
+
+## The calls
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /v2/reports` | `multipart/form-data`: `request` (JSON, below) and `template` (the `.rpt`) | `201`, status with the report's `Id` handle |
+| `PUT /v2/reports/{id}/tables/{table}/segments/{n}` | an Arrow IPC stream | `201`, the segment's size and columns |
+| `PUT /v2/reports/{id}/subreports/{subreport}/tables/{table}/segments/{n}` | an Arrow IPC stream | as above |
+| `DELETE /v2/reports/{id}/tables/{table}` (and the subreport form) | | `204`; upload the table again |
+| `POST /v2/reports/{id}/submit` | | `202`, status; `X-CrystalCmd-Backend` names the backend |
+| `GET /v2/reports/{id}` | | status: `Uploading`, `Pending`, `Processing`, `Completed`, `Failed` or `Expired` |
+| `GET /v2/reports/{id}/output` | | the rendered file; `Range` honoured; `409` with the status until it is done |
+| `DELETE /v2/reports/{id}` | | `204` |
+
+Segments are numbered from 0 with none skipped, and every segment of a table has the same
+columns; submit refuses anything else and says which. A table is named as in v1: by its name
+in the template or its 1-based index. A body that is not an Arrow stream, is the Arrow *file*
+format, or has a column a report cannot bind (lists, structs, maps) is refused when it
+arrives, naming the column. Supported column types: strings (and dictionary-encoded
+strings), booleans, 8–64-bit integers, float, double, decimal, timestamps (zoned ones read as
+UTC), dates, times and binary.
+
+The `request` part holds everything a v1 `Data` did apart from its tables:
+
+```json
+{
+  "ExportAs": "PDF",
+  "Backend": "Auto",
+  "Parameters": { "MyParameter": "value" },
+  "SubReportParameters": [ { "ReportName": "Sub.rpt", "Parameters": { "P": 1 } } ],
+  "EmptyTables": [ "Customer" ],
+  "EmptySubReportTables": [ { "ReportName": "Sub.rpt", "TableName": "T" } ],
+  "Suppress": {}, "Resize": {}, "FormulaFieldText": {}, "CanGrow": {}, "SortByField": {},
+  "ObjectText": {}, "MoveObjectPosition": [], "RecordSelectionFormula": null, "TraceId": "abc"
+}
+```
+
+## The .NET client
+
+```cs
+using var client = new ReportV2Client("https://crystalcmd.example.com", bearerToken);
+using var template = File.OpenRead("orders.rpt");
+using var output = File.Create("orders.pdf");
+using var orders = command.ExecuteReader();          // streamed: never all in memory
+
+await client.ExportAsync(template, new ReportRequestV2 { ExportAs = ExportTypes.PDF },
+    new ReportTables()
+        .Add("Orders", TableData.From(orders))       // a data reader,
+        .Add("Customer", TableData.From(customers))  // a DataTable, objects, or an Arrow stream
+        .AddSubReport("Sub.rpt", "Lines", TableData.FromArrowStream(arrowFile)),
+    output);
+```
+
+`ExportAsync` creates, uploads, submits, waits, downloads and deletes. The steps are also
+public (`CreateAsync`, `UploadTableAsync`, `SubmitAsync`, `WaitForCompletionAsync`,
+`DownloadAsync`, `DeleteAsync`). Tables are cut into segments of `SegmentBytes` (256 MB by
+default), each written to `SpoolDirectory` and uploaded while the next is written; each is
+retried on its own. Downloads resume with `Range` after a dropped connection.
+
+## The file store
+
+The API instances and every worker must share one store, named by the same two settings
+everywhere:
+
+| | API and RptEngine worker | Crystal worker (`appsettings__` env or `App.config`) |
+|---|---|---|
+| Provider | `Storage:Provider` (`Storage__Provider`) | `StorageProvider` |
+| Connection | `Storage:ConnectionString` | `StorageConnectionString` |
+
+- **`s3`**: AWS S3 or any S3-compatible store (RustFS, MinIO, Ceph…):
+  `endpoint=s3.us-east-1.amazonaws.com;bucket=crystalcmd;accesskey=…;secretkey=…;region=us-east-1;pathstyle=false`.
+  Optional `secure=false`, `partsizemb=16` (the memory one upload holds; 10,000 parts × it
+  caps one segment), `downloadchunkmb=64`, `createbucket=true`. Raw SigV4 over HttpClient, no SDK.
+- **`sftp`**: `host=files;port=22;username=crystalcmd;privatekeypath=/keys/id_ed25519;root=/srv/crystalcmd;hostkeysha256=SHA256:…`
+  (or `password=…`). The host key must be pinned with `hostkeysha256`, as `ssh-keygen -lf`
+  prints it; `allowanyhostkey=true` is for testing only. `maxconnections=4` sessions are pooled.
+- **`filesystem`** (the default): `root=/mnt/crystalcmd`. A local folder for one machine, or
+  an NFS/SMB share every process mounts. Unset, it is a folder under the temp directory,
+  which only works when the API and the workers share a machine and a user.
+
+Other settings: `Storage:MaxSegmentBytes` (8 GiB), `Storage:MaxReportBytes` (64 GiB, all of
+a report's tables), `Storage:RetentionHours` (24: a report untouched this long, and not
+pending or rendering, is removed). On S3, add a lifecycle rule on `reports/` as well, expiring
+objects and aborting incomplete multipart uploads.
+
+## Running it highly available
+
+- **API instances are stateless.** Any instance can take any call in a report's life: the
+  state is in the queue database and the file store. Use PostgreSQL or SQL Server for the
+  queue (SQLite is one machine only), and give every instance the same
+  `Security:PollTokenKey` (or `Jwt:Key`), which signs report handles.
+- **Workers can run anywhere** that reaches the database and the store. A worker downloads
+  a report's tables to its working folder before rendering, so size its local disk for the
+  largest report's data (on Kubernetes, `ephemeral-storage` or an `emptyDir`).
+- **Long renders keep their claim.** While it renders, a worker renews its lease on an item
+  every third of `WorkQueue:LeaseMinutes` (60 by default), so a long report is not taken by a
+  second worker; a worker whose lease did lapse cannot overwrite the result of the one that
+  took over. This holds for v1 requests too.
+- **Proxies must stream request bodies.** With ingress-nginx:
+  `nginx.ingress.kubernetes.io/proxy-body-size: "0"`,
+  `nginx.ingress.kubernetes.io/proxy-request-buffering: "off"`, and
+  `proxy-read-timeout` / `proxy-send-timeout` long enough for one segment.
+- **Memory to render.** Upload, storage and download are bounded whatever the size; the
+  render is not. The Crystal runtime and RptEngine both hold a report's rows in memory while
+  they render it, so a worker needs memory in proportion to the rows it renders.
+  Majorsilence.Crystal is removing its extra copies of the data
+  ([majorsilence.crystal#43](https://github.com/majorsilence/majorsilence.crystal/issues/43)–46,
+  [Reporting#706](https://github.com/majorsilence/Reporting/issues/706)–708).
+
 # Postman Collection
 
 [Majorsilence.CrystalCMD.postman_collection.json](Majorsilence.CrystalCMD.postman_collection.json)
@@ -233,9 +363,10 @@ its reason.
 
 The new worker takes a request only when all of these hold:
 
-- The request carries at most one table, and the template reads at most one.
-- The same holds for each subreport: the request pushes it at most one table, and it reads
-  at most one.
+- Each subreport is pushed at most one table, and reads at most one.
+- A main report that reads several tables is taken only when the request pushes a table (or
+  an empty table) for each: the worker joins them with the links the template records. A
+  report that reads one table takes a single pushed table as its data, whatever its name.
 - The report has no cross-tab and no chart, including inside subreports.
 - The export type is `PDF`, `CSV`, `Excel`, `ExcelDataOnly` or `RichText`.
 - The template parses.
