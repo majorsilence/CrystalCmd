@@ -10,7 +10,7 @@ public class WorkQueuePostgreSqlTests : WorkQueueTestBase
     {
         if (ContainerSetup.PostgreSql is null)
         {
-            Assert.Ignore($"PostgreSQL container is not available on this host: {ContainerSetup.PostgreSqlUnavailableReason}");
+            ContainerSetup.Unavailable($"PostgreSQL container is not available on this host: {ContainerSetup.PostgreSqlUnavailableReason}");
         }
     }
 

@@ -5,9 +5,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues.IntegrationTests;
 
 /// <summary>
 /// Starts SQL Server and PostgreSQL containers once for the entire test assembly run.
-/// Startup is best-effort: on hosts that cannot run Linux containers (e.g. Windows CI
-/// runners) the database-specific fixtures skip themselves via <see cref="Assert.Ignore(string)"/>
-/// instead of failing every test in the assembly, and the SQLite tests still run.
+/// A container that cannot start skips its database's fixture (e.g. on Windows CI runners, which
+/// cannot run Linux containers), except where CRYSTALCMD_REQUIRE_CONTAINERS says it must start
+/// (the Linux build pipeline), where the fixture fails. Either way the SQLite tests still run.
 /// </summary>
 [SetUpFixture]
 public class ContainerSetup
@@ -19,6 +19,17 @@ public class ContainerSetup
 
     public static string? SqlServerUnavailableReason { get; private set; }
     public static string? PostgreSqlUnavailableReason { get; private set; }
+
+    /// <summary>Fails where the containers are required, and skips elsewhere.</summary>
+    public static void Unavailable(string message)
+    {
+        if (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CONTAINERS") == "true")
+        {
+            Assert.Fail(message);
+        }
+
+        Assert.Ignore(message);
+    }
 
     [OneTimeSetUp]
     public async Task StartContainers()

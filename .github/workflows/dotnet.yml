@@ -58,6 +58,9 @@ jobs:
   # themselves, so this job is where they actually run.
   linux-workqueue-tests:
     runs-on: ubuntu-latest
+    env:
+      # A database container that cannot start fails the tests instead of skipping them.
+      CRYSTALCMD_REQUIRE_CONTAINERS: "true"
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
     - name: Setup .NET
@@ -86,6 +89,8 @@ jobs:
       # The multi-table tests need sample reports fetched below; here a missing one fails
       # the test instead of skipping it.
       CRYSTALCMD_REQUIRE_CORPUS: "true"
+      # Likewise the S3 and SFTP containers: one that cannot start fails its tests.
+      CRYSTALCMD_REQUIRE_CONTAINERS: "true"
     steps:
     - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
     - name: Setup .NET

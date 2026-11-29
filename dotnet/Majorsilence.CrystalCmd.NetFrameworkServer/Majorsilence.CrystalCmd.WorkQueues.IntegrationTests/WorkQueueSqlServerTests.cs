@@ -10,7 +10,7 @@ public class WorkQueueSqlServerTests : WorkQueueTestBase
     {
         if (ContainerSetup.SqlServer is null)
         {
-            Assert.Ignore($"SQL Server container is not available on this host: {ContainerSetup.SqlServerUnavailableReason}");
+            ContainerSetup.Unavailable($"SQL Server container is not available on this host: {ContainerSetup.SqlServerUnavailableReason}");
         }
     }
 

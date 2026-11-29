@@ -7,8 +7,8 @@ namespace Majorsilence.CrystalCmd.V2.Tests.Storage;
 
 /// <summary>
 /// What every file store must do, run against each provider: a folder, MinIO (S3) and an
-/// OpenSSH SFTP server. The container-backed fixtures skip themselves where Docker cannot
-/// run Linux containers.
+/// OpenSSH SFTP server. A container that cannot start skips its fixture,
+/// except where CRYSTALCMD_REQUIRE_CONTAINERS says it must start (the Linux build pipeline).
 /// </summary>
 public abstract class FileStoreContractTests
 {
@@ -242,7 +242,7 @@ public class S3FileStoreTests : FileStoreContractTests
                 .Build();
             await _s3.StartAsync();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CONTAINERS") != "true")
         {
             Assert.Ignore($"RustFS container unavailable: {ex.Message}");
         }
@@ -286,7 +286,7 @@ public class SftpFileStoreTests : FileStoreContractTests
                 .Build();
             await _sftp.StartAsync();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CONTAINERS") != "true")
         {
             Assert.Ignore($"SFTP container unavailable: {ex.Message}");
         }
