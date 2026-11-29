@@ -1,4 +1,6 @@
-using Majorsilence.CrystalCmd.Common;
+﻿using Majorsilence.CrystalCmd.Common;
+using Majorsilence.CrystalCmd.Storage;
+using Majorsilence.CrystalCmd.WorkQueues.V2;
 using Microsoft.Extensions.Logging;
 
 namespace Majorsilence.CrystalCmd.WorkQueues;
@@ -17,14 +19,18 @@ public class QueueProcessor
     private readonly IReportAnalyzer _analyzer;
     private readonly Func<WorkQueue> _queueFactory;
     private readonly string _workingRoot;
+    private readonly IFileStore? _store;
     private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
     private Task? _backgroundTask;
 
     /// <param name="queueFactory">Creates the queue for <paramref name="channel"/>; called once, when the loop starts.</param>
-    /// <param name="workingRoot">Where each item's template is written while it is processed, under a folder named by its id.</param>
+    /// <param name="workingRoot">Where each item's template is written while it is processed, under a folder named by its id.
+    /// A v2 report's template and tables are downloaded here too, so it needs room for the largest report's data.</param>
+    /// <param name="store">The file store v2 reports are kept in; null for a worker that renders v1 reports only.</param>
     public QueueProcessor(ILogger logger, string channel, IReportExporter exporter, IReportAnalyzer analyzer,
-        Func<WorkQueue> queueFactory, string workingRoot)
+        Func<WorkQueue> queueFactory, string workingRoot, IFileStore? store = null)
     {
+        _store = store;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Channel = channel ?? throw new ArgumentNullException(nameof(channel));
         _exporter = exporter ?? throw new ArgumentNullException(nameof(exporter));
@@ -134,6 +140,9 @@ public class QueueProcessor
 
     public async Task<GeneratedReportPoco> ProcessData(QueueItem item, WorkQueue? queue)
     {
+        if (item.Stored != null)
+            return await ProcessStored(item);
+
         string workingDir = Path.Combine(_workingRoot, item.Id);
         Directory.CreateDirectory(workingDir);
         string rptFile = Path.Combine(workingDir, $"{item.Id}.rpt");
@@ -179,4 +188,124 @@ public class QueueProcessor
             }
         }
     }
+
+    /// <summary>
+    /// Metadata of a generated report whose output is in the file store, not in its row:
+    /// the v1 poll endpoint answers such an id by pointing at v2.
+    /// </summary>
+    public const string StoredMetadataPrefix = "v2-store;";
+
+    /// <summary>
+    /// A v2 report: download its template and table segments from the store, render from
+    /// the files, upload the output and record the result. Rendering again after a retry
+    /// is skipped when an earlier attempt already stored the result.
+    /// </summary>
+    private async Task<GeneratedReportPoco> ProcessStored(QueueItem item)
+    {
+        var store = _store ?? throw new CrystalCmdException(
+            "This worker has no file store configured, so it cannot render v2 reports. Set Storage:Provider and Storage:ConnectionString as the API does.");
+        if (_exporter is not IStreamingReportExporter streaming)
+            throw new CrystalCmdException($"The {_exporter.GetType().Name} backend cannot render v2 reports.");
+
+        string id = ReportStoreLayout.CheckId(item.Id);
+        var existing = await ReportStoreLayout.ReadJsonAsync<StoredResult>(store, ReportStoreLayout.ResultKey(id));
+        if (existing != null)
+        {
+            _logger.LogInformation("Report {Id}: already rendered by an earlier attempt; recording its result", id);
+            return StoredPoco(id, existing);
+        }
+
+        var stored = item.Stored!;
+        string workingDir = Path.Combine(_workingRoot, id);
+        Directory.CreateDirectory(workingDir);
+        try
+        {
+            string template = Path.Combine(workingDir, "template.rpt");
+            await DownloadTo(store, id, stored.TemplateKey, template);
+
+            var sources = new List<TableSource>();
+            for (int t = 0; t < stored.Tables.Count; t++)
+            {
+                var table = stored.Tables[t];
+                var folder = Path.Combine(workingDir, "tables", t.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Directory.CreateDirectory(folder);
+                var paths = new List<string>();
+                for (int n = 0; n < table.SegmentKeys.Count; n++)
+                {
+                    var path = Path.Combine(folder, n.ToString("D6", System.Globalization.CultureInfo.InvariantCulture) + ".arrow");
+                    await DownloadTo(store, id, table.SegmentKeys[n], path);
+                    paths.Add(path);
+                }
+                sources.Add(new TableSource(table.TableName, table.SubReportName, paths));
+            }
+
+            var outputDir = Path.Combine(workingDir, "output");
+            Directory.CreateDirectory(outputDir);
+            var started = DateTime.UtcNow;
+            var export = streaming.ExportToFile(template, item.Data ?? new Data(), sources, Path.Combine(outputDir, "report"));
+            _logger.LogInformation("Report {Id}: rendered {Tables} table(s) in {Seconds:F1}s", id, sources.Count, (DateTime.UtcNow - started).TotalSeconds);
+
+            string fileName = "report." + export.Extension;
+            long bytes;
+            using (var output = new FileStream(export.FilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan))
+            {
+                bytes = output.Length;
+                await store.UploadAsync(ReportStoreLayout.OutputKey(id, fileName), output);
+            }
+
+            var result = new StoredResult
+            {
+                FileName = fileName,
+                Extension = export.Extension,
+                MediaType = export.MediaType,
+                Bytes = bytes,
+                CompletedUtc = DateTime.UtcNow
+            };
+            // The result is written last: its presence means the output is complete.
+            await ReportStoreLayout.WriteJsonAsync(store, ReportStoreLayout.ResultKey(id), result);
+
+            // The tables are no longer needed; free the store's space now rather than at expiry.
+            try
+            {
+                await store.DeletePrefixAsync(ReportStoreLayout.TablesPrefix(id));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Report {Id}: could not delete its uploaded tables; they go at expiry: {Message}", id, ex.Message);
+            }
+
+            return StoredPoco(id, result);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(workingDir, true);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Error deleting working folder {workingDir}: {ex.Message}");
+            }
+        }
+    }
+
+    private static async Task DownloadTo(IFileStore store, string id, string key, string path)
+    {
+        // The keys come from the queue row the API wrote; still, never read outside the report.
+        if (!ReportStoreLayout.Belongs(id, key))
+            throw new CrystalCmdException($"Report {id} names a file outside its own folder: '{key}'.");
+        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024, FileOptions.Asynchronous);
+        await store.DownloadAsync(key, file);
+    }
+
+    private static GeneratedReportPoco StoredPoco(string id, StoredResult result) => new GeneratedReportPoco
+    {
+        Id = id,
+        // The output is in the store; the row records where and what.
+        FileContent = Array.Empty<byte>(),
+        FileName = result.FileName,
+        Format = result.Extension,
+        Metadata = StoredMetadataPrefix + result.MediaType,
+        GeneratedUtc = result.CompletedUtc
+    };
 }

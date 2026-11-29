@@ -1,4 +1,5 @@
-﻿using Majorsilence.CrystalCmd.WorkQueues;
+﻿using Majorsilence.CrystalCmd.Storage;
+using Majorsilence.CrystalCmd.WorkQueues;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -14,22 +15,27 @@ namespace Majorsilence.CrystalCmd.Server
 
         readonly IConfiguration _configuration;
         readonly ILogger<QueueCleanupWorkerService> _logger;
+        readonly IFileStore _store;
 
-        public QueueCleanupWorkerService(IConfiguration configuration, ILogger<QueueCleanupWorkerService> logger)
+        public QueueCleanupWorkerService(IConfiguration configuration, ILogger<QueueCleanupWorkerService> logger, IFileStore store)
         {
             _configuration = configuration;
             _logger = logger;
+            _store = store;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             var queue = WorkQueue.CreateDefault("", _configuration);
+            var retentionHours = _configuration.GetValue<int?>("Storage:RetentionHours") ?? ReportStoreCleanup.DefaultRetentionHours;
+            var storeCleanup = new ReportStoreCleanup(_store, queue, TimeSpan.FromHours(retentionHours), _logger);
 
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
                     await queue.GarbageCollection(stoppingToken);
+                    await storeCleanup.RunAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

@@ -1,6 +1,7 @@
 using Majorsilence.Crystal.RptEngine;
 using Majorsilence.Crystal.Runtime;
 using Majorsilence.CrystalCmd.Common;
+using Majorsilence.CrystalCmd.Common.V2;
 using Microsoft.Extensions.Logging;
 
 namespace Majorsilence.CrystalCmd.RptEngine;
@@ -10,7 +11,7 @@ namespace Majorsilence.CrystalCmd.RptEngine;
 /// and analyzed, the request translated against that analysis, and the report rendered
 /// from the pushed data alone. The engine never opens the connection a template names.
 /// </summary>
-public sealed class RptEngineExporter : IReportExporter
+public sealed class RptEngineExporter : IReportExporter, IStreamingReportExporter
 {
     private static readonly object InitLock = new();
     private static bool s_initialized;
@@ -62,13 +63,36 @@ public sealed class RptEngineExporter : IReportExporter
 
     public ReportExport Export(string reportPath, Data data)
     {
+        var result = Render(reportPath, data, null);
+        return new ReportExport(result.Bytes, result.Extension, result.MediaType);
+    }
+
+    /// <summary>
+    /// A v2 report: its tables are Arrow segment files, loaded straight into the engine's
+    /// tables with no CSV in between, and the output is written to a file.
+    /// </summary>
+    public ReportFileExport ExportToFile(string reportPath, Data data, IReadOnlyList<TableSource> tables,
+        string outputPathWithoutExtension)
+    {
+        if (tables is null) throw new ArgumentNullException(nameof(tables));
+        var pushed = tables
+            .Select(t => new PushedTable(t.TableName, t.SubReportName, () => ArrowTableLoader.Load(t.SegmentPaths, t.TableName)))
+            .ToList();
+        var result = Render(reportPath, data, pushed);
+        string path = outputPathWithoutExtension + "." + result.Extension;
+        File.WriteAllBytes(path, result.Bytes);
+        return new ReportFileExport(path, result.Extension, result.MediaType);
+    }
+
+    private ExportResult Render(string reportPath, Data data, IReadOnlyList<PushedTable>? pushed)
+    {
         if (data is null) throw new ArgumentNullException(nameof(data));
 
         ReportAnalysis analysis;
         using (var template = File.OpenRead(reportPath))
             analysis = _engine.Analyze(template);
 
-        var translated = RequestTranslator.Translate(data, analysis);
+        var translated = RequestTranslator.Translate(data, analysis, pushed);
         translated.Overrides.PrinterPaper = _printerPaper;
         foreach (var warning in translated.Warnings)
             _logger.LogWarning("{TraceId} {Warning}", data.TraceId, warning);
@@ -80,6 +104,6 @@ public sealed class RptEngineExporter : IReportExporter
         foreach (var warning in result.Warnings)
             _logger.LogWarning("{TraceId} {Warning}", data.TraceId, warning);
 
-        return new ReportExport(result.Bytes, result.Extension, result.MediaType);
+        return result;
     }
 }

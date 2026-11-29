@@ -1,3 +1,4 @@
+using System.Data;
 using Majorsilence.Crystal.RptEngine;
 using Majorsilence.Crystal.Runtime;
 using Majorsilence.CrystalCmd.Common;
@@ -88,15 +89,77 @@ public class RequestTranslatorTests
         Assert.That(t.Overrides.Data.Rows.Count, Is.EqualTo(0));
     }
 
+    // Roadmap 3.3 (#68): several main tables are one per Crystal table, by name or 1-based
+    // index, for the engine to join with the template's links.
     [Test]
-    public void TwoTables_AreRefusedWithTheRule()
+    public void SeveralTables_AreOnePerCrystalTable_ByNameOrIndex()
     {
         var data = new Data();
-        data.AddData("A", EmployeeCsv);
-        data.AddData("B", EmployeeCsv);
+        data.AddData("orders", EmployeeCsv);
+        data.AddData("1", EmployeeCsv);
+        data.AddData("Nowhere", EmployeeCsv);
 
-        var ex = Assert.Throws<NotServiceableException>(() => RequestTranslator.Translate(data, Analysis()));
-        Assert.That(ex!.Message, Does.Contain("2 tables"));
+        var t = RequestTranslator.Translate(data, Analysis(("Customer", ["EMPLOYEE_ID"]), ("Orders", ["EMPLOYEE_ID"])));
+
+        Assert.That(t.Overrides.Data, Is.Null);
+        Assert.That(t.Overrides.TableData.Keys, Is.EquivalentTo(new[] { "Orders", "Customer" }));
+        Assert.That(t.Overrides.TableData["Orders"].Rows.Count, Is.EqualTo(2));
+        Assert.That(t.Warnings.Single(), Does.Contain("'Nowhere'"));
+    }
+
+    [Test]
+    public void TwoTablesForTheSameCrystalTable_AreRefused()
+    {
+        var data = new Data();
+        data.AddData("Orders", EmployeeCsv);
+        data.AddData("2", EmployeeCsv);
+
+        var ex = Assert.Throws<NotServiceableException>(() =>
+            RequestTranslator.Translate(data, Analysis(("Customer", ["EMPLOYEE_ID"]), ("Orders", ["EMPLOYEE_ID"]))));
+        Assert.That(ex!.Message, Does.Contain("'Orders'"));
+    }
+
+    [Test]
+    public void AnEmptyTable_BesideAPushedOne_TakesItsTemplateColumns_InTableData()
+    {
+        var data = new Data();
+        data.AddData("Orders", EmployeeCsv);
+        data.SetEmptyTable("Customer");
+
+        var t = RequestTranslator.Translate(data, Analysis(("Customer", ["ID", "Name"]), ("Orders", ["EMPLOYEE_ID"])));
+
+        Assert.That(t.Overrides.TableData["Customer"].Columns.Cast<DataColumn>().Select(c => c.ColumnName), Is.EqualTo(new[] { "ID", "Name" }));
+        Assert.That(t.Overrides.TableData["Customer"].Rows.Count, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PushedTables_SitBesideCsvTables_MainAndSubreport()
+    {
+        var data = new Data();
+        data.AddData("Customer", EmployeeCsv);
+        var pushedOrders = new DataTable();
+        pushedOrders.Columns.Add("X", typeof(int));
+        pushedOrders.Rows.Add(7);
+        var pushedSub = new DataTable();
+        pushedSub.Columns.Add("Y", typeof(string));
+
+        var analysis = Analysis(("Customer", ["EMPLOYEE_ID"]), ("Orders", ["X"]));
+        analysis = new ReportAnalysis
+        {
+            Parameters = analysis.Parameters,
+            ParametersExtended = analysis.ParametersExtended,
+            DataTables = analysis.DataTables,
+            TableLinks = analysis.TableLinks,
+            Subreports = [new SubreportAnalysis { SubreportName = "Sub1", Parameters = [], DataTables = [new DataTableAnalysis { TableName = "T", ColumnNames = ["Y"] }] }],
+            ReportObjects = analysis.ReportObjects
+        };
+
+        var t = RequestTranslator.Translate(data, analysis,
+            [new PushedTable("Orders", null, () => pushedOrders), new PushedTable("T", "Sub1.rpt", () => pushedSub)]);
+
+        Assert.That(t.Overrides.TableData.Keys, Is.EquivalentTo(new[] { "Customer", "Orders" }));
+        Assert.That(t.Overrides.TableData["Orders"], Is.SameAs(pushedOrders));
+        Assert.That(t.Overrides.SubreportData["Sub1"], Is.SameAs(pushedSub));
     }
 
     private static ReportAnalysis WithSubreportTables(params (string Subreport, string Table, string[] Columns)[] subreports) => new()

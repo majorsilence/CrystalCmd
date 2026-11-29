@@ -1,6 +1,7 @@
 using Majorsilence.CrystalCmd.Common;
 using Majorsilence.CrystalCmd.Server.Common;
 using Majorsilence.CrystalCmd.WorkQueues;
+using Majorsilence.CrystalCmd.WorkQueues.V2;
 using Microsoft.Extensions.Logging;
 using System.Collections.Generic;
 
@@ -26,9 +27,13 @@ namespace Majorsilence.CrystalCmd.NetframeworkConsole
         /// <summary>A queue worker on whichever backend implements the two interfaces.</summary>
         public ExportQueue(ILogger logger, string channel, IReportExporter exporter, IReportAnalyzer analyzer)
             : base(logger, channel, exporter, analyzer,
-                () => WorkQueue.CreateDefault(channel), WorkingFolder.GetMajorsilenceTempFolder())
+                () => WorkQueue.CreateDefault(channel), WorkingFolder.GetMajorsilenceTempFolder(), SharedStore.Value)
         {
         }
+
+        // One store for every loop: it holds the connections (SFTP sessions, HTTP for S3).
+        private static readonly System.Lazy<Majorsilence.CrystalCmd.Storage.IFileStore> SharedStore =
+            new System.Lazy<Majorsilence.CrystalCmd.Storage.IFileStore>(ReportStore.CreateDefault);
 
         public static List<ExportQueue> Create(ILogger logger, string channel, int threadCount = 1)
         {

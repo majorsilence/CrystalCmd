@@ -9,6 +9,7 @@ namespace Majorsilence.CrystalCmd.Client
     /// <summary>
     /// Will gracefully retry on http errors when polling for a report.
     /// </summary>
+    [System.Obsolete("Calls the v1 /export endpoints, which send tables as CSV in one request. Use ReportV2Client (/v2/reports) for tables of any size.")]
     public class ReportWithRetry : Report
     {
         [Obsolete("Use the constructor that takes a bearer token.")]

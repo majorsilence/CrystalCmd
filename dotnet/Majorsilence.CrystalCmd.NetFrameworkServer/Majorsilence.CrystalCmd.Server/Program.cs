@@ -90,6 +90,11 @@ namespace Majorsilence.CrystalCmd.Server
                  options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
              });
 
+            // The file store v2 reports are kept in, shared with every worker (Storage:Provider,
+            // Storage:ConnectionString). One instance holds the connections.
+            builder.Services.AddSingleton<Majorsilence.CrystalCmd.Storage.IFileStore>(
+                _ => Majorsilence.CrystalCmd.WorkQueues.V2.ReportStore.CreateDefault(builder.Configuration));
+
             builder.Services.AddHostedService<QueueCleanupWorkerService>();
 
             var app = builder.Build();

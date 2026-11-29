@@ -1,5 +1,6 @@
 using Majorsilence.CrystalCmd.RptEngine;
 using Majorsilence.CrystalCmd.WorkQueues;
+using Majorsilence.CrystalCmd.WorkQueues.V2;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -16,6 +17,8 @@ if (args.Any(a => a is "/?" or "-help" or "help" or "--help"))
     Console.WriteLine("Worker__ReportsChannel and Worker__AnalyzerChannel override the queue channels.");
     Console.WriteLine("Worker__PrinterPaper (Letter, A4 or Legal) is the paper the Crystal host's printer holds,");
     Console.WriteLine("for templates that print on their printer's default paper.");
+    Console.WriteLine("Storage__Provider (filesystem, s3 or sftp) and Storage__ConnectionString name the file store v2 reports");
+    Console.WriteLine("are kept in; set them as the API's are.");
     return 0;
 }
 
@@ -48,6 +51,8 @@ logger.LogInformation("Templates that print on their printer's default paper are
     printerPaper is null ? "the page they were designed on" : configuration["Worker:PrinterPaper"]!.Trim());
 
 var exporter = new RptEngineExporter(logger, printerPaper);
+// v2 reports: their tables and output are in the store the API shares.
+using var store = ReportStore.CreateDefault(configuration);
 var analyzer = new RptEngineAnalyzer();
 
 var health = new BackendHealthCheck(logger, exporter, Path.Combine(AppContext.BaseDirectory, "thereport.rpt"),
@@ -57,7 +62,7 @@ health.Start();
 var processors = new List<QueueProcessor>();
 for (int i = 0; i < threadCount; i++)
     processors.Add(new QueueProcessor(logger, reportsChannel, exporter, analyzer,
-        () => WorkQueue.CreateDefault(reportsChannel, configuration), workingRoot));
+        () => WorkQueue.CreateDefault(reportsChannel, configuration), workingRoot, store));
 processors.Add(new QueueProcessor(logger, analyzerChannel, exporter, analyzer,
     () => WorkQueue.CreateDefault(analyzerChannel, configuration), workingRoot));
 

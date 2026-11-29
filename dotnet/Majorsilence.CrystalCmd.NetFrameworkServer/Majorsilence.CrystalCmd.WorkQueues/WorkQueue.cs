@@ -36,6 +36,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
         private readonly string _connectionString;
         private readonly string DefaultChannel;
         private readonly TimeSpan _leaseDuration;
+        private readonly TimeSpan _heartbeatInterval;
 
         /// <summary>
         /// How long a claimed work item stays leased to the worker that claimed it.
@@ -63,14 +64,20 @@ namespace Majorsilence.CrystalCmd.WorkQueues
         public WorkQueue(WorkQueueSqlDefs sqlDefs,
             SqlType sqlType, string connectionString,
             string channel,
-            int leaseMinutes = DefaultLeaseMinutes
+            int leaseMinutes = DefaultLeaseMinutes,
+            TimeSpan? leaseDuration = null,
+            TimeSpan? heartbeatInterval = null
             )
         {
             _sqlDefs = sqlDefs;
             _sqlType = sqlType;
             DefaultChannel = channel;
             _connectionString = ApplyApplicationName(connectionString, sqlType, channel);
-            _leaseDuration = TimeSpan.FromMinutes(leaseMinutes);
+            _leaseDuration = leaseDuration ?? TimeSpan.FromMinutes(leaseMinutes);
+            // Renew three times per lease, so one missed renewal (a database blip) does not
+            // lose it. A lease that is already expired (negative, for tests) is not renewed.
+            _heartbeatInterval = heartbeatInterval
+                                 ?? (_leaseDuration > TimeSpan.Zero ? TimeSpan.FromTicks(_leaseDuration.Ticks / 3) : TimeSpan.Zero);
         }
 
         /// <summary>
@@ -204,7 +211,7 @@ namespace Majorsilence.CrystalCmd.WorkQueues
             return new WorkQueue(sqlDefs, sqlType, connectionString, channel, leaseMinutes);
         }
 
-        private async Task UpdateFailureCount(string id, string errorMessage)
+        private async Task UpdateFailureCount(string id, string? lockId, string errorMessage)
         {
             using (var con = CreateConnection())
             {
@@ -217,6 +224,10 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                     idParam.ParameterName = "@p_id";
                     idParam.Value = id;
                     command.Parameters.Add(idParam);
+                    var lockIdParam = command.CreateParameter();
+                    lockIdParam.ParameterName = "@p_lockid";
+                    lockIdParam.Value = (object?)lockId ?? DBNull.Value;
+                    command.Parameters.Add(lockIdParam);
                     var errorMessageParam = command.CreateParameter();
                     errorMessageParam.ParameterName = "@p_errorMessage";
                     errorMessageParam.Value = errorMessage;
@@ -248,16 +259,27 @@ namespace Majorsilence.CrystalCmd.WorkQueues
 
             if (result == null) return;
 
-            // Do the work outside any transaction — no locks held during report generation
+            // Do the work outside any transaction — no locks held during report generation.
+            // While it runs, the lease is renewed, so a long report is not reclaimed by
+            // another worker that takes it for dead.
             GeneratedReportPoco report;
-            try
+            using (var heartbeat = new CancellationTokenSource())
             {
-                report = await callback(result);
-            }
-            catch (Exception ex)
-            {
-                await UpdateFailureCount(result.Id, SafeSubString(SanitizeErrorMessage(ex.Message), 0, 1000));
-                throw;
+                var renewing = RenewLeaseUntilCancelled(result.Id, result.LockId, heartbeat.Token);
+                try
+                {
+                    report = await callback(result);
+                }
+                catch (Exception ex)
+                {
+                    await UpdateFailureCount(result.Id, result.LockId, SafeSubString(SanitizeErrorMessage(ex.Message), 0, 1000));
+                    throw;
+                }
+                finally
+                {
+                    heartbeat.Cancel();
+                    await renewing;
+                }
             }
 
             // Transaction 2: persist the result and mark completed
@@ -268,21 +290,92 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                 {
                     try
                     {
+                        // Only the lease holder completes the item. A worker whose lease
+                        // lapsed and was reclaimed leaves the outcome to the new holder.
+                        if (!await MarkAsCompleted(con, txn, result.Id, result.LockId, WorkItemStatus.Completed))
+                        {
+                            txn.Rollback();
+                            throw new LeaseLostException(result.Id);
+                        }
                         await SaveGeneratedReport(report, con, txn);
-                        await MarkAsCompleted(con, txn, result.Id, WorkItemStatus.Completed);
                         txn.Commit();
+                    }
+                    catch (LeaseLostException)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
                         txn.Rollback();
-                        await UpdateFailureCount(result.Id, SafeSubString(SanitizeErrorMessage(ex.Message), 0, 1000));
+                        await UpdateFailureCount(result.Id, result.LockId, SafeSubString(SanitizeErrorMessage(ex.Message), 0, 1000));
                         throw;
                     }
                 }
             }
         }
 
-        private async Task MarkAsCompleted(DbConnection con, DbTransaction txn, string id, WorkItemStatus status)
+        /// <summary>How often a claimed item's lease is renewed while it is processed.</summary>
+        public TimeSpan HeartbeatInterval => _heartbeatInterval;
+
+        private async Task RenewLeaseUntilCancelled(string id, string? lockId, CancellationToken cancellationToken)
+        {
+            if (_heartbeatInterval <= TimeSpan.Zero || string.IsNullOrEmpty(lockId)) return;
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(_heartbeatInterval, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                try
+                {
+                    if (!await RenewLease(id, lockId!))
+                    {
+                        // Another worker holds it now, or it finished; nothing more to renew.
+                        System.Diagnostics.Trace.TraceWarning($"Work item {id}: its lease was lost while it was being processed.");
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // A failed renewal is retried at the next beat; the lease covers two more.
+                    System.Diagnostics.Trace.TraceWarning($"Work item {id}: renewing its lease failed: {SanitizeErrorMessage(ex.Message)}");
+                }
+            }
+        }
+
+        /// <summary>Extends the lease of an item held under <paramref name="lockId"/>; false when it is no longer held.</summary>
+        public async Task<bool> RenewLease(string id, string lockId)
+        {
+            using (var con = CreateConnection())
+            {
+                await con.OpenAsync();
+                using (var command = con.CreateCommand())
+                {
+                    command.CommandText = _sqlDefs.RenewLeaseSql;
+                    command.CommandType = CommandType.Text;
+                    AddParameter(command, "@p_id", id);
+                    AddParameter(command, "@p_lockid", lockId);
+                    AddParameter(command, "@p_processingstatus", (int)WorkItemStatus.Processing);
+                    AddParameter(command, "@p_lockeduntilutc", DateTime.UtcNow.Add(_leaseDuration));
+                    return await command.ExecuteNonQueryAsync() > 0;
+                }
+            }
+        }
+
+        private static void AddParameter(DbCommand command, string name, object? value)
+        {
+            var p = command.CreateParameter();
+            p.ParameterName = name;
+            p.Value = value ?? DBNull.Value;
+            command.Parameters.Add(p);
+        }
+
+        private async Task<bool> MarkAsCompleted(DbConnection con, DbTransaction txn, string id, string? lockId, WorkItemStatus status)
         {
             using (var command = con.CreateCommand())
             {
@@ -301,7 +394,8 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                 statusParam.ParameterName = "@p_status";
                 statusParam.Value = (int)status;
                 command.Parameters.Add(statusParam);
-                await command.ExecuteNonQueryAsync();
+                AddParameter(command, "@p_lockid", lockId);
+                return await command.ExecuteNonQueryAsync() > 0;
             }
         }
 
@@ -667,5 +761,20 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The worker finished an item after its lease had passed to another worker, so its
+    /// result was not recorded; the other worker's is.
+    /// </summary>
+    public sealed class LeaseLostException : Exception
+    {
+        public LeaseLostException(string id)
+            : base($"Work item {id} was reclaimed by another worker before this one finished; its result was discarded.")
+        {
+            Id = id;
+        }
+
+        public string Id { get; }
     }
 }

@@ -10,6 +10,13 @@ using System.Threading.Tasks;
 
 namespace Majorsilence.CrystalCmd.Server.Controllers
 {
+    /// <summary>
+    /// The v1 export endpoints: tables as CSV inside one JSON request, held in memory and in
+    /// the queue database. Superseded by <see cref="ReportsV2Controller"/> (<c>/v2/reports</c>),
+    /// which streams tables of any size as Apache Arrow. Kept working for existing clients.
+    /// </summary>
+    [Obsolete("Use /v2/reports (ReportsV2Controller): tables as Apache Arrow streams, of any size. /export and /export/poll keep working for existing clients.")]
+    [DeprecatedEndpoint("/" + Majorsilence.CrystalCmd.Common.V2.ReportsV2Api.RoutePrefix)]
     [ApiController]
     [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme + ",Basic")]
     public class ExportController : ControllerBase
@@ -140,6 +147,8 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 return NotFound();
             if (result.Status == WorkItemStatus.Completed)
             {
+                if (result.Report.Metadata != null && result.Report.Metadata.StartsWith(QueueProcessor.StoredMetadataPrefix, StringComparison.Ordinal))
+                    return Conflict("This report was created through /v2/reports; download it from /v2/reports/{id}/output.");
                 var bytes = result.Report.FileContent;
                 var fileName = result.Report.FileName;
                 var mimeType = result.Report.Format == "pdf" ? "application/pdf" : "application/octet-stream";

@@ -5,6 +5,24 @@ using Majorsilence.CrystalCmd.Common;
 
 namespace Majorsilence.CrystalCmd.RptEngine;
 
+/// <summary>
+/// A table that arrives as data rather than CSV text: a v2 request's Arrow segments, loaded
+/// when the translator needs it.
+/// </summary>
+public sealed class PushedTable
+{
+    public PushedTable(string tableName, string? subReportName, Func<DataTable> load)
+    {
+        TableName = tableName ?? throw new ArgumentNullException(nameof(tableName));
+        SubReportName = string.IsNullOrEmpty(subReportName) ? null : subReportName;
+        Load = load ?? throw new ArgumentNullException(nameof(load));
+    }
+
+    public string TableName { get; }
+    public string? SubReportName { get; }
+    public Func<DataTable> Load { get; }
+}
+
 /// <summary>A request translated into what the engine takes, plus what was skipped on the way.</summary>
 public sealed class TranslatedRequest
 {
@@ -17,14 +35,18 @@ public sealed class TranslatedRequest
 /// Turns a CrystalCmd request (<see cref="Data"/>) into the engine's
 /// <see cref="RuntimeOverrides"/> and <see cref="ExportFormat"/>, with the conventions the
 /// Crystal Reports worker's callers rely on: tables by name or 1-based index, matched
-/// case-insensitively; CSV tables in the client's header/type/rows format; an empty table
-/// built from the template's own columns; subreports named as the client names them. What
+/// case-insensitively; CSV tables in the client's header/type/rows format, or tables pushed
+/// as data (<see cref="PushedTable"/>); an empty table built from the template's own columns;
+/// subreports named as the client names them. One main table is the report's flattened data;
+/// several are one per Crystal table, joined by the engine with the links the template
+/// records. What
 /// the engine cannot take is refused up front with the rule it breaks
 /// (<see cref="NotServiceableException"/>); what it can take but will not use is a warning.
 /// </summary>
 public static class RequestTranslator
 {
-    public static TranslatedRequest Translate(Data data, ReportAnalysis analysis)
+    /// <param name="pushed">Tables that arrive as data (a v2 request's), beside any CSV tables in <paramref name="data"/>.</param>
+    public static TranslatedRequest Translate(Data data, ReportAnalysis analysis, IReadOnlyList<PushedTable>? pushed = null)
     {
         if (data is null) throw new ArgumentNullException(nameof(data));
         if (analysis is null) throw new ArgumentNullException(nameof(analysis));
@@ -32,27 +54,42 @@ public static class RequestTranslator
 
         var format = MapFormat(data.ExportAs);
 
-        int tableCount = data.DataTables.Count + data.EmptyDataTables.Count;
-        if (tableCount > 1)
-            throw new NotServiceableException(
-                $"The request carries {tableCount} tables; this backend renders a report from one flattened table (roadmap stage 3 adds table links).");
-
         var overrides = new RuntimeOverrides { RecordSelectionFormula = data.RecordSelectionFormula };
+        var streamed = pushed ?? Array.Empty<PushedTable>();
 
-        if (data.DataTables.Count == 1)
+        // The main report's tables, whichever way each arrived.
+        var mainTables = data.DataTables.Select(kv => (Name: kv.Key, Label: "DataTables", Load: (Func<DataTable>)(() => CsvTableReader.CreateTableEtl(kv.Value))))
+            .Concat(streamed.Where(p => p.SubReportName is null).Select(p => (Name: p.TableName, Label: "Tables", Load: p.Load)))
+            .Concat(data.EmptyDataTables.Select(name => (Name: name, Label: "EmptyDataTables",
+                Load: (Func<DataTable>)(() => EmptyTable(name, analysis.DataTables, warnings, "EmptyDataTables")))))
+            .ToList();
+
+        if (mainTables.Count == 1)
         {
-            var (name, csv) = (data.DataTables.Keys.First(), data.DataTables.Values.First());
-            CheckTableName(name, analysis.DataTables, warnings, "DataTables");
-            overrides.Data = CsvTableReader.CreateTableEtl(csv);
+            // One table is the report's data whatever it is called, as the Crystal runtime's
+            // callers have always pushed it.
+            var only = mainTables[0];
+            CheckTableName(only.Name, analysis.DataTables, warnings, only.Label);
+            overrides.Data = only.Load();
         }
-        else if (data.EmptyDataTables.Count == 1)
+        else if (mainTables.Count > 1)
         {
-            string name = data.EmptyDataTables[0];
-            CheckTableName(name, analysis.DataTables, warnings, "EmptyDataTables");
-            overrides.Data = EmptyTable(name, analysis.DataTables, warnings, "EmptyDataTables");
+            // One table per Crystal table; the engine joins them with the template's links.
+            foreach (var table in mainTables)
+            {
+                var target = FindTable(table.Name, analysis.DataTables);
+                if (target is null)
+                {
+                    warnings.Add($"{table.Label}: the report has no table named '{table.Name}' (it has {string.Join(", ", analysis.DataTables.Select(t => t.TableName))}); it is not used");
+                    continue;
+                }
+                if (overrides.TableData.ContainsKey(target.TableName))
+                    throw new NotServiceableException($"The request pushes more than one table for the report's table '{target.TableName}'.");
+                overrides.TableData[target.TableName] = table.Load();
+            }
         }
 
-        SubreportTables(data, analysis, overrides, warnings);
+        SubreportTables(data, streamed, analysis, overrides, warnings);
 
         foreach (var kv in data.Parameters)
             overrides.Parameters[kv.Key] = kv.Value;
@@ -100,24 +137,27 @@ public static class RequestTranslator
     // SubReportParameters are. A subreport renders from one flattened table, as the main
     // report does, so a second table for the same subreport is refused. An empty table gets
     // the subreport's own columns, as the main report's does.
-    private static void SubreportTables(Data data, ReportAnalysis analysis, RuntimeOverrides overrides, List<string> warnings)
+    private static void SubreportTables(Data data, IReadOnlyList<PushedTable> streamed, ReportAnalysis analysis,
+        RuntimeOverrides overrides, List<string> warnings)
     {
-        var pushed = data.SubReportDataTables.Select(s => (Sub: s, Empty: false))
-            .Concat(data.EmptySubReportDataTables.Select(s => (Sub: s, Empty: true)));
-        foreach (var (sub, empty) in pushed)
+        var pushed = data.SubReportDataTables
+            .Select(s => (ReportName: s.ReportName, TableName: s.TableName, Load: s.DataTable is null ? null : (Func<DataTable>)(() => CsvTableReader.CreateTableEtl(s.DataTable))))
+            .Concat(streamed.Where(p => p.SubReportName is not null).Select(p => (ReportName: p.SubReportName!, TableName: p.TableName, Load: (Func<DataTable>?)p.Load)))
+            .Concat(data.EmptySubReportDataTables.Select(s => (ReportName: s.ReportName, TableName: s.TableName, Load: (Func<DataTable>?)null)));
+        foreach (var (reportName, tableName, load) in pushed)
         {
-            string? target = ResolveSubreportName(sub.ReportName, analysis, warnings, "SubReportDataTables");
+            string? target = ResolveSubreportName(reportName, analysis, warnings, "SubReportDataTables");
             if (target is null) continue;
             if (overrides.SubreportData.ContainsKey(target))
                 throw new NotServiceableException(
                     $"The request pushes more than one table to subreport '{target}'; this backend renders a subreport from one flattened table.");
 
             var tables = analysis.Subreports.First(s => s.SubreportName == target).DataTables;
-            if (!string.IsNullOrEmpty(sub.TableName))
-                CheckTableName(sub.TableName, tables, warnings, $"SubReportDataTables ({target})");
-            overrides.SubreportData[target] = empty || sub.DataTable is null
-                ? EmptyTable(sub.TableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
-                : CsvTableReader.CreateTableEtl(sub.DataTable);
+            if (!string.IsNullOrEmpty(tableName))
+                CheckTableName(tableName, tables, warnings, $"SubReportDataTables ({target})");
+            overrides.SubreportData[target] = load is null
+                ? EmptyTable(tableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
+                : load();
         }
     }
 

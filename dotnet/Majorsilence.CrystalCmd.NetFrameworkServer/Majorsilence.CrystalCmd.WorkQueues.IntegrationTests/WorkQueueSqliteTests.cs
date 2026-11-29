@@ -44,10 +44,10 @@ public class WorkQueueSqliteTests : WorkQueueTestBase
         Assert.That(mode, Is.EqualTo("wal").IgnoreCase);
     }
 
-    protected override WorkQueue CreateQueue(string channel, int leaseMinutes)
+    protected override WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null)
     {
         var sqlDefs = new WorkQueueSqlDefs(SqlType.Sqlite);
         return new WorkQueue(sqlDefs, SqlType.Sqlite,
-            $"Data Source={_dbPath};", channel, leaseMinutes);
+            $"Data Source={_dbPath};", channel, leaseMinutes, leaseDuration, heartbeat);
     }
 }

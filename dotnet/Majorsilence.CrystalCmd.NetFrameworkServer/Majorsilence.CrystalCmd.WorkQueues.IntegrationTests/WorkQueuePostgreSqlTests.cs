@@ -10,14 +10,14 @@ public class WorkQueuePostgreSqlTests : WorkQueueTestBase
     {
         if (ContainerSetup.PostgreSql is null)
         {
-            Assert.Ignore($"PostgreSQL container is not available on this host: {ContainerSetup.PostgreSqlUnavailableReason}");
+            ContainerSetup.Unavailable($"PostgreSQL container is not available on this host: {ContainerSetup.PostgreSqlUnavailableReason}");
         }
     }
 
-    protected override WorkQueue CreateQueue(string channel, int leaseMinutes)
+    protected override WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null)
     {
         var sqlDefs = new WorkQueueSqlDefs(SqlType.PostgreSQL);
         return new WorkQueue(sqlDefs, SqlType.PostgreSQL,
-            ContainerSetup.PostgreSql!.GetConnectionString(), channel, leaseMinutes);
+            ContainerSetup.PostgreSql!.GetConnectionString(), channel, leaseMinutes, leaseDuration, heartbeat);
     }
 }
