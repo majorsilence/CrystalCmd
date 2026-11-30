@@ -4,11 +4,13 @@ name: Release
 #
 # - Tag push (v2.1.0 or 2.1.0) -> builds everything, creates a draft GitHub Release with the
 #                                 zips, NuGet packages and SBOMs attached.
-# - workflow_dispatch          -> same build, with an optional version, but no release: the
-#                                 output is only uploaded as workflow artifacts.
+# - workflow_dispatch          -> same build, but no release: the output is only uploaded as
+#                                 workflow artifacts.
 #
-# The version comes from the tag, not from Directory.Build.props: the job writes it into
-# Directory.Build.props before building, so the tag is the only thing to change to cut a release.
+# The version is set in ONE place, <Version> in Directory.Build.props, and the tag must equal it
+# (v2.1.0 or 2.1.0 for <Version>2.1.0</Version>). A tag that does not match fails the run before
+# anything is built, so the release, the packages and the tag always carry the same version.
+# To release: commit the version bump, then tag that commit.
 #
 # Publishing to nuget.org is a SEPARATE workflow (publish-nuget.yml), triggered only when a human
 # clicks "Publish release" on the draft this workflow creates. This workflow never has nuget.org
@@ -22,11 +24,6 @@ on:
       - 'v*'
       - '[0-9]*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Version to build (e.g. 2.1.0). Leave blank to use the version in Directory.Build.props. Does not create a release.'
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -39,7 +36,8 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  # Resolve the version once so every package and zip shares it.
+  # Read the version from Directory.Build.props and, on a tag, check the tag equals it.
+  # Fails here, before two Windows runners are started, if they differ.
   # ---------------------------------------------------------------------------
   version:
     runs-on: ubuntu-latest
@@ -47,27 +45,29 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       is_release: ${{ steps.resolve.outputs.is_release }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - id: resolve
         shell: bash
-        env:
-          INPUT_VERSION: ${{ github.event.inputs.version }}
         run: |
           set -euo pipefail
+          VERSION=$(sed -n 's:.*<Version>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*</Version>.*:\1:p' "$PROPS_FILE" | head -n1)
+          if [ -z "$VERSION" ]; then
+            echo "::error file=$PROPS_FILE::No <Version> found"
+            exit 1
+          fi
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"   # v2.1.0 -> 2.1.0; 2.1.0 is unchanged
+            TAG_VERSION="${GITHUB_REF_NAME#v}"   # v2.1.0 -> 2.1.0; 2.1.0 is unchanged
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "::error file=$PROPS_FILE::Tag $GITHUB_REF_NAME does not match <Version>$VERSION</Version>. Commit the version bump, then tag that commit v$VERSION (delete this tag with: git push origin :refs/tags/$GITHUB_REF_NAME)."
+              exit 1
+            fi
             IS_RELEASE=true
           else
-            VERSION="$INPUT_VERSION"
             IS_RELEASE=false
-          fi
-          # Fail here, before two Windows runners spend time on a version NuGet would refuse.
-          if [ -n "$VERSION" ] && ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::'$VERSION' is not a version (expected e.g. 2.1.0 or 2.1.0-beta1)"
-            exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
-          echo "Resolved version: '${VERSION:-(from Directory.Build.props)}', release: $IS_RELEASE"
+          echo "Version $VERSION, release: $IS_RELEASE"
 
   # ---------------------------------------------------------------------------
   # The main build: build_zips.ps1, the same script dotnet.yml runs on every PR.
@@ -86,12 +86,6 @@ jobs:
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5.2.0
         with:
           dotnet-version: 10.0.x
-      - name: Stamp the version
-        if: needs.version.outputs.version != ''
-        shell: pwsh
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: ./.github/scripts/Set-Version.ps1 -Path $env:PROPS_FILE -Version $env:VERSION
       - name: Install Crystal Reports Runtime
         run: |
           cd dotnet
@@ -135,12 +129,6 @@ jobs:
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5.2.0
         with:
           dotnet-version: 10.0.x
-      - name: Stamp the version
-        if: needs.version.outputs.version != ''
-        shell: pwsh
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: ./.github/scripts/Set-Version.ps1 -Path $env:PROPS_FILE -Version $env:VERSION
       - name: Install Crystal Reports Runtime
         run: |
           cd dotnet

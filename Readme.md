@@ -28,19 +28,20 @@ CrystalCMD is developed with the following work flow:
 
 ## Releasing
 
-Releases are built from a version tag; the version comes from the tag, so there is no version
-bump to commit first.
+The version is set in one place, `<Version>` in
+`dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Directory.Build.props`, and the release tag
+must equal it. A tag that does not match fails the release before anything is built.
 
-1. Tag the commit and push the tag: `git tag v2.1.0 && git push origin v2.1.0`. A prerelease
-   such as `v2.1.0-beta1` works too.
-2. The [Release](.github/workflows/release.yml) workflow builds the zips, NuGet packages and
+1. Set `<Version>`, `<AssemblyVersion>` and `<FileVersion>` to the new version (e.g. `2.1.0`) and
+   merge that change to `main`.
+2. Tag that commit `v` + the version and push the tag:
+   `git tag v2.1.0 && git push origin v2.1.0`.
+3. The [Release](.github/workflows/release.yml) workflow builds the zips, NuGet packages and
    SBOMs on Windows and creates a **draft** GitHub Release with them attached.
-3. Review the draft and click **Publish release**. The
+4. Review the draft and click **Publish release**. The
    [Publish to nuget.org](.github/workflows/publish-nuget.yml) workflow then pushes the
    release's packages to nuget.org with Trusted Publishing, so no API key is stored in the
-   repository.
-
-`Directory.Build.props` still sets the version for local builds; it is not read by releases.
+   repository. It refuses any package whose version is not the release's.
 
 # Git history rewrite (June 2026)
 
