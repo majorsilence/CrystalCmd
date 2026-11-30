@@ -26,6 +26,22 @@ CrystalCMD is developed with the following work flow:
 * Repeat if it doesn't have a feature that you want it to have, add it
     * If it has a bug you need fixed, fix it
 
+## Releasing
+
+Releases are built from a version tag; the version comes from the tag, so there is no version
+bump to commit first.
+
+1. Tag the commit and push the tag: `git tag v2.1.0 && git push origin v2.1.0`. A prerelease
+   such as `v2.1.0-beta1` works too.
+2. The [Release](.github/workflows/release.yml) workflow builds the zips, NuGet packages and
+   SBOMs on Windows and creates a **draft** GitHub Release with them attached.
+3. Review the draft and click **Publish release**. The
+   [Publish to nuget.org](.github/workflows/publish-nuget.yml) workflow then pushes the
+   release's packages to nuget.org with Trusted Publishing, so no API key is stored in the
+   repository.
+
+`Directory.Build.props` still sets the version for local builds; it is not read by releases.
+
 # Git history rewrite (June 2026)
 
 The git history was rewritten with `git filter-repo` to remove the SAP Crystal Reports
