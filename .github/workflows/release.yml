@@ -101,14 +101,17 @@ jobs:
             Where-Object { $_.FullName -notmatch '[\\/]packages[\\/]' } |
             Copy-Item -Destination dotnet/build -Force
           Get-ChildItem dotnet/build -File
+      # Only this repository's packages: build_zips.ps1 also copies the SAP runtime package
+      # checked into dotnet/ (CrystalReports2010Runtime.*.nupkg, used to install the runtime) into
+      # dotnet/build, and that must never be attached to a release or pushed to nuget.org.
       - name: Upload build output
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: release-main
           path: |
             dotnet/build/*.zip
-            dotnet/build/*.nupkg
-            dotnet/build/*.snupkg
+            dotnet/build/Majorsilence.CrystalCmd.*.nupkg
+            dotnet/build/Majorsilence.CrystalCmd.*.snupkg
             dotnet/build/sbom/*
           if-no-files-found: error
 
@@ -149,8 +152,8 @@ jobs:
         with:
           name: release-obsolete
           path: |
-            dotnet/build/*.nupkg
-            dotnet/build/*.snupkg
+            dotnet/build/Majorsilence.CrystalCmd.*.nupkg
+            dotnet/build/Majorsilence.CrystalCmd.*.snupkg
           if-no-files-found: error
 
   # ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ name: Publish to nuget.org
 # them as drafts on a tag push). Publishing the draft is the deliberate approval step; nothing
 # reaches nuget.org from pushing a tag or a branch.
 #
-# The packages pushed are the .nupkg/.snupkg files attached to the release -- the exact files
+# The packages pushed are the Majorsilence.CrystalCmd.* .nupkg/.snupkg files attached to the release -- the exact files
 # reviewed on the draft -- not a rebuild. (A rebuild would also need the SAP Crystal Reports
 # runtimes installed again, which are downloaded from SAP and not always available.)
 #
@@ -44,7 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.nupkg' --pattern '*.snupkg' --dir nupkg
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'Majorsilence.CrystalCmd.*.nupkg' --pattern 'Majorsilence.CrystalCmd.*.snupkg' --dir nupkg
 
       # nuget.org versions are immutable, so refuse anything that does not carry this release's
       # version rather than publish it by mistake (a release made by hand from an old build, say).
