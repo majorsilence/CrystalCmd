@@ -538,6 +538,42 @@ namespace Majorsilence.CrystalCmd.WorkQueues
             }
         }
 
+        /// <summary>
+        /// How many items are waiting and how many are being rendered, on every channel, in
+        /// one query. A channel with neither is absent. Throws when the database cannot be
+        /// reached or queried, so a call that returns is also evidence the queue works.
+        /// </summary>
+        public async Task<IReadOnlyList<QueueDepth>> GetDepth(CancellationToken cancellationToken = default)
+        {
+            var depth = new List<QueueDepth>();
+            using (var con = CreateConnection())
+            {
+                await con.OpenAsync(cancellationToken);
+                using (var command = con.CreateCommand())
+                {
+                    command.CommandText = _sqlDefs.QueueDepthSql;
+                    command.CommandType = CommandType.Text;
+                    command.CommandTimeout = DepthCommandTimeoutSeconds;
+                    AddParameter(command, "@p_pendingstatus", (int)WorkItemStatus.Pending);
+                    AddParameter(command, "@p_processingstatus", (int)WorkItemStatus.Processing);
+                    using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+                    {
+                        while (await reader.ReadAsync(cancellationToken))
+                        {
+                            depth.Add(new QueueDepth(
+                                Convert.ToString(reader["channel"], CultureInfo.InvariantCulture) ?? string.Empty,
+                                (WorkItemStatus)Convert.ToInt32(reader["status"], CultureInfo.InvariantCulture),
+                                Convert.ToInt64(reader["items"], CultureInfo.InvariantCulture)));
+                        }
+                    }
+                }
+            }
+            return depth;
+        }
+
+        // A count on the dequeue index; anything slower is itself a sign of trouble.
+        private const int DepthCommandTimeoutSeconds = 10;
+
         private async Task SaveGeneratedReport(GeneratedReportPoco report, DbConnection con, DbTransaction txn)
         {
             using (var command = con.CreateCommand())

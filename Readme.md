@@ -281,6 +281,43 @@ objects and aborting incomplete multipart uploads.
   ([majorsilence.crystal#43](https://github.com/majorsilence/majorsilence.crystal/issues/43)–46,
   [Reporting#706](https://github.com/majorsilence/Reporting/issues/706)–708).
 
+# Health and metrics
+
+The server and the RptEngine worker answer probes with ASP.NET Core health checks and export
+metrics with OpenTelemetry. Every endpoint is anonymous and returns only a status.
+
+| Endpoint | Server | RptEngine worker |
+|---|---|---|
+| `GET /healthz/live` | 200 while the process runs. Checks nothing. | The same. |
+| `GET /healthz/ready`, `GET /healthz` | 200 when the queue database answered the last background sample, 503 when it did not or the sample is stale. | 200 when the bundled sample rendered to a PDF on the last check and every queue loop is running, 503 otherwise. |
+| `GET /metrics` | On `Metrics__Port` only. | On `Metrics__Port` only. |
+| Port | The server's own (`ASPNETCORE_URLS`). | `Health__Port`. Unset, the worker listens on nothing. |
+
+Point a liveness probe at `/healthz/live` and a readiness probe at `/healthz/ready`. Liveness
+never checks a dependency: restarting a process because its database is down does not bring
+the database back. A probe never waits on the database or a render either; it reads the last
+background result. The server samples the queue every `Health__QueueSampleSeconds` (15 by
+default), and the worker renders its sample every minute.
+
+**Metrics.** Set `Metrics__Port` (9464 is the usual Prometheus exporter port) and the process
+serves `/metrics` there, ahead of authentication, and nowhere else. Keep that port off any
+ingress and open only to Prometheus. The worker binds the port itself. The server has to be
+told to listen on it as well, for example `ASPNETCORE_URLS=http://+:5000;http://+:9464`, and
+logs a warning when it is not. Unset, nothing is exported.
+
+| Metric | Labels | Recorded by |
+|---|---|---|
+| `crystalcmd_reports_routed_total` | `backend`, `kind` | The server: each request it puts on a backend's queue. |
+| `crystalcmd_renders_total` | `backend`, `kind` (`export` or `analysis`), `outcome` (`success` or `failure`) | A worker: each queue item it renders or analyses. |
+| `crystalcmd_render_duration_seconds` | As above. | A worker: how long each took, as a histogram. |
+| `crystalcmd_queue_depth` | `channel`, `status` (`pending` or `processing`) | The server: the last queue sample. |
+
+ASP.NET Core's request metrics (`http_server_request_duration_seconds`), Kestrel's and the
+runtime's (`dotnet_*`) are exported too. All of CrystalCmd's are on the `Majorsilence.CrystalCmd`
+meter, so `dotnet-counters` can read them as well. The Crystal worker (.NET Framework) records
+its renders on the same meter but does not export them yet; its requests show in the server's
+`crystalcmd_reports_routed_total` and `crystalcmd_queue_depth`.
+
 # Postman Collection
 
 [Majorsilence.CrystalCMD.postman_collection.json](Majorsilence.CrystalCMD.postman_collection.json)
@@ -425,7 +462,8 @@ Try your own templates with `Backend` set on a few requests before changing the 
    (`dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly`; see
    [dotnet/docker/Readme.md](dotnet/docker/Readme.md)) or the release zip for your
    platform, `Majorsilence.CrystalCmd.RptEngineWorker-win-x64-<version>.zip` or
-   `-linux-x64-`. The zips need the .NET 10 runtime.
+   `-linux-x64-`. The zips need the ASP.NET Core 10 runtime, which its health and metrics
+   listener runs on (on Windows, the .NET Hosting Bundle has it).
 2. **Point it at the server's queue.** Use the same settings and database as the server,
    in `appsettings.json` or the environment: `WorkQueue__SqlType` (`sqlite`, `mssql` or
    `psql`) and `WorkQueue__SqlConnection`. `Worker__ReportsChannel` and
@@ -433,7 +471,9 @@ Try your own templates with `Backend` set on a few requests before changing the 
 3. **Run it.** Use `dotnet Majorsilence.CrystalCmd.RptEngineWorker.dll`, or the `.exe` on
    Windows. Every minute it renders a bundled sample and logs `HealthCheckTask: IsHealthy = True`.
    After repeated failures it exits, so run it under something that restarts it: a service
-   manager, systemd, or a container restart policy.
+   manager, systemd, or a container restart policy. Set `Health__Port` for its probes and
+   `Metrics__Port` for `/metrics` ([Health and metrics](#health-and-metrics)); the container
+   image sets them to 8080 and 9464.
 4. **Send requests to it.** Set `Backend` on a request, or set `Routing__DefaultBackend` on
    the server to `Auto` to send it everything it can serve. Keep the Crystal worker running
    for the rest, unless every request is known to pass the rule.

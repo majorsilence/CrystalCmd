@@ -1,4 +1,5 @@
-﻿using Majorsilence.CrystalCmd.WorkQueues;
+﻿using Majorsilence.CrystalCmd.Monitoring;
+using Majorsilence.CrystalCmd.WorkQueues;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
@@ -97,7 +98,17 @@ namespace Majorsilence.CrystalCmd.Server
 
             builder.Services.AddHostedService<QueueCleanupWorkerService>();
 
+            // Health: readiness is the work queue database answering a background sample, since
+            // every request goes through it to a worker. Metrics: exported on Metrics:Port only.
+            builder.Services.AddCrystalCmdQueueMonitor(builder.Configuration);
+            var metricsPort = MonitoringEndpoints.ReadPort(builder.Configuration, MonitoringEndpoints.MetricsPortSetting);
+            builder.Services.AddCrystalCmdMetrics("crystalcmd-api", metricsPort);
+
             var app = builder.Build();
+
+            // First, so authentication and HTTPS redirection never see a scrape.
+            app.UseCrystalCmdMetricsPort(metricsPort);
+            app.WarnIfMetricsPortNotBound(metricsPort);
 
             app.UseForwardedHeaders();
 
@@ -113,6 +124,9 @@ namespace Majorsilence.CrystalCmd.Server
             // Enable authentication/authorization
             app.UseAuthentication();
             app.UseAuthorization();
+
+            // /healthz/live, /healthz/ready and /healthz: anonymous, for probes.
+            app.MapCrystalCmdHealthChecks();
 
             // Map controllers
             app.MapControllers();

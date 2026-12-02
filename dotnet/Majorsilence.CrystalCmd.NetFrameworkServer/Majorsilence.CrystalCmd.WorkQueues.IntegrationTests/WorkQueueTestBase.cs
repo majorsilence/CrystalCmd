@@ -424,6 +424,40 @@ public abstract class WorkQueueTestBase
     // Helpers
     // -------------------------------------------------------------------------
 
+    // -------------------------------------------------------------------------
+    // Depth (the server's readiness and queue-depth gauge read this)
+    // -------------------------------------------------------------------------
+
+    [Test]
+    public async Task GetDepth_CountsTheItemsWaitingAndBeingRendered_OnEachChannel()
+    {
+        var queue = CreateQueue(Channel);
+        await queue.Enqueue(MakeQueueItem(Guid.NewGuid().ToString()));
+        await queue.Enqueue(MakeQueueItem(Guid.NewGuid().ToString()));
+
+        var before = await queue.GetDepth();
+        Assert.That(Depth(before, WorkItemStatus.Pending), Is.EqualTo(2));
+        Assert.That(Depth(before, WorkItemStatus.Processing), Is.EqualTo(0));
+
+        long pendingDuring = -1, processingDuring = -1;
+        await queue.Dequeue(async workItem =>
+        {
+            var during = await queue.GetDepth();
+            pendingDuring = Depth(during, WorkItemStatus.Pending);
+            processingDuring = Depth(during, WorkItemStatus.Processing);
+            return MakeReport(workItem.Id);
+        });
+        Assert.That(pendingDuring, Is.EqualTo(1), "while one renders, one still waits");
+        Assert.That(processingDuring, Is.EqualTo(1), "the claimed item counts as being rendered");
+
+        var after = await queue.GetDepth();
+        Assert.That(Depth(after, WorkItemStatus.Pending), Is.EqualTo(1));
+        Assert.That(Depth(after, WorkItemStatus.Processing), Is.EqualTo(0), "a completed item is counted nowhere");
+    }
+
+    private long Depth(IReadOnlyList<QueueDepth> depth, WorkItemStatus status) =>
+        depth.Where(d => d.Channel == Channel && d.Status == status).Sum(d => d.Items);
+
     private static QueueItem MakeQueueItem(string id) => new()
     {
         Id = id,

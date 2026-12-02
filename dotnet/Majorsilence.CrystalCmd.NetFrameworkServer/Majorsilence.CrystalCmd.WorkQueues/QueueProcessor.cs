@@ -37,9 +37,22 @@ public class QueueProcessor
         _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
         _queueFactory = queueFactory ?? throw new ArgumentNullException(nameof(queueFactory));
         _workingRoot = workingRoot ?? throw new ArgumentNullException(nameof(workingRoot));
+        Backend = RenderMetrics.BackendForChannel(channel);
     }
 
     public string Channel { get; }
+
+    /// <summary>
+    /// The backend named on this loop's render metrics (<see cref="RenderMetrics"/>). Defaults
+    /// from the channel; a worker on channels of its own choosing sets it.
+    /// </summary>
+    public string Backend { get; set; }
+
+    /// <summary>
+    /// True from <see cref="Start"/> until the loop ends. A loop that ends on its own has
+    /// failed: the worker is up but this channel is no longer being served.
+    /// </summary>
+    public bool IsRunning => _backgroundTask != null && !_backgroundTask.IsCompleted;
 
     public void Start()
     {
@@ -89,7 +102,20 @@ public class QueueProcessor
             {
                 await queue.Dequeue(async (item) =>
                 {
-                    var report = await ProcessData(item.PayloadAsQueueItem, queue);
+                    var payload = item.PayloadAsQueueItem;
+                    string kind = KindOf(payload);
+                    var timer = System.Diagnostics.Stopwatch.StartNew();
+                    GeneratedReportPoco report;
+                    try
+                    {
+                        report = await ProcessData(payload, queue);
+                    }
+                    catch
+                    {
+                        RenderMetrics.RecordRender(Backend, kind, succeeded: false, timer.Elapsed);
+                        throw;
+                    }
+                    RenderMetrics.RecordRender(Backend, kind, succeeded: true, timer.Elapsed);
                     processed = true;
                     return report;
                 });
@@ -106,6 +132,11 @@ public class QueueProcessor
             }
         }
     }
+
+    // As ProcessData decides: a stored (v2) report or one with data is rendered; a template
+    // alone is analysed.
+    private static string KindOf(QueueItem? item) =>
+        item != null && (item.Data != null || item.Stored != null) ? RenderMetrics.ExportKind : RenderMetrics.AnalysisKind;
 
     // A worker starts one loop per core and every loop migrates. On a database the queue has
     // not been created in, their CREATE TABLE IF NOT EXISTS statements race, and PostgreSQL

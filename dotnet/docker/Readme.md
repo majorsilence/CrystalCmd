@@ -33,7 +33,7 @@ build oci and push to dockerhub
 
 `Dockerfile.crystalcmd.rptengine.workeronly` builds the worker that renders with
 [Majorsilence.Crystal](https://github.com/majorsilence/majorsilence.crystal) instead of the
-SAP runtime. It is plain .NET 10 on Ubuntu, with no Wine, no Xvfb and no SAP install. It
+SAP runtime. It is plain ASP.NET Core 10 on Ubuntu, with no Wine, no Xvfb and no SAP install. It
 builds from source, so its context is the solution folder:
 
 ```bash
@@ -45,6 +45,10 @@ It takes the work queue settings the other images take (`WorkQueue__SqlType`,
 channels. Only requests the API routes there reach it, so the API needs routing (newer than
 release 2.0.13) and `Routing__DefaultBackend` set to `RptEngine` or `Auto`. The compose
 files carry it as the `rptengine-worker` service.
+
+It serves `/healthz/live`, `/healthz/ready` and `/healthz` on port 8080 (`Health__Port`) and
+`/metrics` on 9464 (`Metrics__Port`); readiness is its sample render and its queue loops. See
+"Health and metrics" in the top-level Readme.
 
 It runs as the image's non-root user and writes only under `/tmp`: its work files, the
 engine's unpacked fonts and fontconfig's cache. The compose service mounts the root

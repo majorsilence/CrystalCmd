@@ -39,6 +39,15 @@ namespace Majorsilence.CrystalCmd.WorkQueues
         /// </summary>
         public string RenewLeaseSql => _renewLeaseSql;
 
+        /// <summary>
+        /// Counts the items waiting (<c>@p_pendingstatus</c>) and being rendered
+        /// (<c>@p_processingstatus</c>) on every channel: one row per channel and status, with
+        /// the columns <c>channel</c>, <c>status</c> and <c>items</c>. The dequeue index covers it.
+        /// </summary>
+        public string QueueDepthSql => _queueDepthSql;
+
+        private readonly string _queueDepthSql;
+
         public WorkQueueSqlDefs(SqlType sqlType)
         {
 
@@ -71,6 +80,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                     SET lockeduntilutc = @p_lockeduntilutc
                     WHERE id = @p_id AND lockid = @p_lockid AND status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM dbo.generatedreports WHERE id = @p_id";
+                _queueDepthSql = @"SELECT channel, status, COUNT(*) AS items FROM dbo.workqueue
+                    WHERE status IN (@p_pendingstatus, @p_processingstatus)
+                    GROUP BY channel, status;";
                 // Release the lease so the item is immediately retryable, and once the
                 // retries are exhausted park it as Failed with a timeprocessedutc so the
                 // cleanup job can eventually reap it instead of leaving it in the table
@@ -201,6 +213,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                     SET lockeduntilutc = @p_lockeduntilutc
                     WHERE id = @p_id AND lockid = @p_lockid AND status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM public.generatedreports WHERE id = @p_id;";
+                _queueDepthSql = @"SELECT channel, status, COUNT(*) AS items FROM public.workqueue
+                    WHERE status IN (@p_pendingstatus, @p_processingstatus)
+                    GROUP BY channel, status;";
                 _updateFailureCountSql = @"UPDATE public.workqueue
                     SET retrycount = retrycount + 1,
                         errormessage = @p_errorMessage,
@@ -368,6 +383,9 @@ namespace Majorsilence.CrystalCmd.WorkQueues
                     SET LockedUntilUtc = @p_lockeduntilutc
                     WHERE Id = @p_id AND LockId = @p_lockid AND Status = @p_processingstatus;";
                 _getSql = @"SELECT * FROM generatedreports WHERE Id = @p_id";
+                _queueDepthSql = @"SELECT Channel AS channel, Status AS status, COUNT(*) AS items FROM WorkQueue
+                    WHERE Status IN (@p_pendingstatus, @p_processingstatus)
+                    GROUP BY Channel, Status;";
                 _updateFailureCountSql = @"UPDATE workqueue
                     SET retrycount = retrycount + 1,
                         errormessage = @p_errorMessage,
