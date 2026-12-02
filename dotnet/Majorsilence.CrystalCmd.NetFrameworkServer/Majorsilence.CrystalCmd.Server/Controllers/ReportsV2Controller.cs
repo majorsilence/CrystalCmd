@@ -355,6 +355,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 _logger.LogInformation("v2 report {Id}: a second submit lost the race: {Message}", id, ForLog(ex.Message));
                 return Problem(StatusCodes.Status409Conflict, "The report has already been submitted.");
             }
+            RenderMetrics.RecordRouted(route.Backend, RenderMetrics.ExportKind);
 
             var manifest = new StoredManifest
             {

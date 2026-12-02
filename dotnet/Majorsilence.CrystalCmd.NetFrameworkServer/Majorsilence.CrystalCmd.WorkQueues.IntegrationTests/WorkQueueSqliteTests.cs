@@ -44,6 +44,26 @@ public class WorkQueueSqliteTests : WorkQueueTestBase
         Assert.That(mode, Is.EqualTo("wal").IgnoreCase);
     }
 
+    // The server's readiness counts on this: a queue the query cannot run against throws,
+    // rather than reading as an empty queue.
+    [Test]
+    public void GetDepth_Throws_WhenTheQueueTablesAreNotThere()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"crystalcmd-depth-tests-{Guid.NewGuid():N}.db");
+        var queue = new WorkQueue(new WorkQueueSqlDefs(SqlType.Sqlite), SqlType.Sqlite,
+            $"Data Source={path};", Channel, WorkQueue.DefaultLeaseMinutes);
+        try
+        {
+            Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => queue.GetDepth());
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }
+
     protected override WorkQueue CreateQueue(string channel, int leaseMinutes, TimeSpan? leaseDuration = null, TimeSpan? heartbeat = null)
     {
         var sqlDefs = new WorkQueueSqlDefs(SqlType.Sqlite);

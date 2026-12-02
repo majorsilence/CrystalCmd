@@ -15,22 +15,12 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             _logger = logger;
         }
 
+        // The version, for a person. The probes are /healthz/live, /healthz/ready and /healthz,
+        // which answer from real checks (Majorsilence.CrystalCmd.Monitoring).
         [HttpGet("/status")]
-        [HttpGet("/healthz")]
         public IActionResult Status()
         {
             return Ok($"I'm alive {version}");
-        }
-
-        [HttpGet("/healthz/ready")]
-        public IActionResult Ready()
-        {
-            return Ok($"Ready {version}");
-        }
-        [HttpGet("/healthz/live")]
-        public IActionResult Live()
-        {
-            return Ok($"Live {version}");
         }
     }
 }

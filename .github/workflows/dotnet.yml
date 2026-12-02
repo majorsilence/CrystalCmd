@@ -123,14 +123,22 @@ jobs:
     - name: Test the v2 API and file stores
       run: dotnet test dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.V2.Tests/Majorsilence.CrystalCmd.V2.Tests.csproj --configuration Release --logger "nunit"
     # The image the worker ships in: no Wine and no SAP runtime. Run as a deployment would,
-    # read-only with no capabilities, until its health check has rendered the bundled sample.
+    # read-only with no capabilities, until its health check has rendered the bundled sample
+    # and its readiness probe says so, as an orchestrator would ask it, with /metrics on its port.
     - name: Build the worker image
       run: docker build -f dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly -t crystalcmd-rptengine-worker:ci dotnet/Majorsilence.CrystalCmd.NetFrameworkServer
-    - name: Run the worker image until it renders
+    - name: Run the worker image until it renders and reports ready
       run: |
-        docker run -d --name rptengine-worker --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true           -e WorkQueue__SqlType=sqlite -e "WorkQueue__SqlConnection=Data Source=/tmp/queue.db;" crystalcmd-rptengine-worker:ci
+        docker run -d --name rptengine-worker --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true -p 8080:8080 -p 9464:9464           -e WorkQueue__SqlType=sqlite -e "WorkQueue__SqlConnection=Data Source=/tmp/queue.db;" crystalcmd-rptengine-worker:ci
         for i in $(seq 1 60); do
-          if docker logs rptengine-worker 2>&1 | grep -q "IsHealthy = True"; then echo "the worker rendered its health-check sample"; exit 0; fi
+          # The scrape goes to a file: piped into grep -q, curl can be cut off by SIGPIPE, which
+          # pipefail would count as a failure.
+          if docker logs rptengine-worker 2>&1 | grep -q "IsHealthy = True" \
+             && curl -fs -o /dev/null http://localhost:8080/healthz/ready \
+             && curl -fs -o "$RUNNER_TEMP/metrics.txt" http://localhost:9464/metrics \
+             && grep -q '^# TYPE dotnet_' "$RUNNER_TEMP/metrics.txt"; then
+            echo "the worker rendered its health-check sample, reports ready on 8080 and serves /metrics on 9464"; exit 0
+          fi
           if [ "$(docker inspect -f '{{.State.Running}}' rptengine-worker)" != "true" ]; then break; fi
           sleep 2
         done

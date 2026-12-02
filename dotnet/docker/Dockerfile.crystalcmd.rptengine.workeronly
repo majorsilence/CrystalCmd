@@ -22,9 +22,17 @@ COPY . .
 RUN dotnet publish Majorsilence.CrystalCmd.RptEngineWorker/Majorsilence.CrystalCmd.RptEngineWorker.csproj \
         -c Release -r linux-x64 --self-contained false -o /app
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0
+# aspnet, not runtime: the worker's health and metrics listener is Kestrel.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 LABEL maintainer="Peter Gill <peter@majorsilence.com>"
 ENV LANG=en_US.UTF-8
+# /healthz/live, /healthz/ready and /healthz on 8080 for the orchestrator's probes, and
+# /metrics on 9464 for Prometheus. The worker binds exactly these, so the base image's
+# ASPNETCORE_HTTP_PORTS is cleared rather than left to be overridden.
+ENV Health__Port=8080 \
+    Metrics__Port=9464 \
+    ASPNETCORE_HTTP_PORTS=
+EXPOSE 8080 9464
 # The worker writes only under /tmp (its work files, the engine's unpacked fonts, and here
 # fontconfig's cache), so the root filesystem can be mounted read-only with a tmpfs on /tmp.
 ENV XDG_CACHE_HOME=/tmp/.cache
@@ -35,6 +43,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
-# USER app is the default from runtime:8.0 on; the worker writes only under /tmp.
+# USER app is the default from aspnet:8.0 on; the worker writes only under /tmp.
 USER $APP_UID
 ENTRYPOINT ["dotnet", "/app/Majorsilence.CrystalCmd.RptEngineWorker.dll"]

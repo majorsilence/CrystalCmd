@@ -54,6 +54,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 ReportTemplate = inputResults.ReportTemplate,
                 Id = inputResults.Id
             });
+            RenderMetrics.RecordRouted(route.Backend, RenderMetrics.ExportKind);
 
             // Poll for result
             byte[] bytes = null;
@@ -124,6 +125,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 ReportTemplate = inputResults.ReportTemplate,
                 Data = inputResults.ReportData
             });
+            RenderMetrics.RecordRouted(route.Backend, RenderMetrics.ExportKind);
             // Return a handle bound to the authenticated caller so other principals cannot
             // poll for this report by guessing/replaying its id.
             return Ok(PollTokenProtector.Protect(inputResults.Id, User, _configuration));

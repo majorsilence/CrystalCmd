@@ -38,7 +38,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             try
             {
                 var route = Routing.Route(null, inputResults.ReportTemplate, inputResults.Id, _configuration, _logger);
-                jsonBytes = await AnalyzerResultsBytes(inputResults.ReportTemplate, inputResults.Id, route.AnalyzerChannel);
+                jsonBytes = await AnalyzerResultsBytes(inputResults.ReportTemplate, inputResults.Id, route);
             }
             catch (BackendRefusedException ex)
             {
@@ -76,6 +76,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 ReportTemplate = inputResults.ReportTemplate,
                 Id = inputResults.Id
             });
+            RenderMetrics.RecordRouted(route.Backend, RenderMetrics.AnalysisKind);
 
             // Return a handle bound to the authenticated caller (see PollTokenProtector).
             return Ok(PollTokenProtector.Protect(inputResults.Id, User, _configuration));
@@ -115,15 +116,16 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 return StatusCode(452, "Unknown");
         }
 
-        private async Task<byte[]> AnalyzerResultsBytes(byte[] report, string id, string channel)
+        private async Task<byte[]> AnalyzerResultsBytes(byte[] report, string id, RoutingDecision route)
         {
-            var queue = WorkQueue.CreateDefault(channel, _configuration);
+            var queue = WorkQueue.CreateDefault(route.AnalyzerChannel, _configuration);
             await queue.Enqueue(new QueueItem()
             {
                 Data = null,
                 ReportTemplate = report,
                 Id = id
             });
+            RenderMetrics.RecordRouted(route.Backend, RenderMetrics.AnalysisKind);
 
             FullReportAnalysisResponse response = null;
             for (int i = 0; i < 60; i++)

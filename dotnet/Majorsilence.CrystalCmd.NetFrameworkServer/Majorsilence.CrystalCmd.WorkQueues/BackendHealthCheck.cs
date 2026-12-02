@@ -13,6 +13,14 @@ public class BackendHealthCheck
     private readonly CancellationTokenSource _cancellationTokenSource = new CancellationTokenSource();
     private Task? _backgroundTask;
     public static bool IsHealthy { get; private set; } = false;
+
+    /// <summary>
+    /// When the last check finished, healthy or not; null before the first. A result older
+    /// than a few <see cref="CheckInterval"/>s means the check itself has stopped, so
+    /// <see cref="IsHealthy"/> no longer says anything about the backend.
+    /// </summary>
+    public static DateTime? LastCheckedUtc { get; private set; }
+
     private readonly string _rptFilePath;
     private readonly ILogger _logger;
     private readonly IReportExporter _exporter;
@@ -32,6 +40,9 @@ public class BackendHealthCheck
     // Exposed so tests can observe that the background task ends on its own after
     // repeated failures instead of deadlocking.
     public Task? BackgroundTask => _backgroundTask;
+
+    /// <summary>How long the check waits between renders of the sample.</summary>
+    public TimeSpan CheckInterval => _checkInterval;
 
     public void Start()
     {
@@ -67,12 +78,14 @@ public class BackendHealthCheck
                 IsHealthy = result?.Content != null && result.Content.Length > 100
                             && result.Content[0] == (byte)'%' && result.Content[1] == (byte)'P'
                             && result.Content[2] == (byte)'D' && result.Content[3] == (byte)'F';
+                LastCheckedUtc = DateTime.UtcNow;
                 _logger.LogInformation("HealthCheckTask: IsHealthy = " + IsHealthy);
                 failCount = 0;
             }
             catch (Exception ex)
             {
                 IsHealthy = false;
+                LastCheckedUtc = DateTime.UtcNow;
                 failCount++;
                 _logger.LogError(ex, "HealthCheckTask: Error while exporting report to pdf");
                 // The Crystal runtime's job-limit error is transient and worth more
