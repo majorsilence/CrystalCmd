@@ -17,22 +17,25 @@ namespace Majorsilence.CrystalCmd.Server.Common
             string[] headers = null;
             string[] columntypes = null;
             DataTable dt = new DataTable();
-            using (var reader = ChoCSVReader.LoadText(ConvertToWindowsEOL(csv), new ChoCSVRecordConfiguration()
-            {
-                // Bound the per-line buffer (was int.MaxValue/5 ~= 429 MB, an unnecessary
-                // memory-exhaustion lever). 64 MB comfortably fits legitimate rows,
-                // including base64/hex blob columns, while capping abuse.
-                MaxLineSize = 64 * 1024 * 1024,
-
-                // Tolerate case-insensitively duplicate header names rather
-                // than throwing ChoRecordConfigurationException. In-process Crystal
-                // silently accepted such DataTables and bound to the first match; 
-                AutoIncrementDuplicateColumnNames = true,
-            }).WithFirstLineHeader()
+            using (var reader = ChoCSVReader
+                .LoadText(ConvertToWindowsEOL(csv), new ChoCSVRecordConfiguration()
+                {
+                    // Bound the per-line buffer (was int.MaxValue/5 ~= 429 MB, an unnecessary
+                    // memory-exhaustion lever). 64 MB comfortably fits legitimate rows,
+                    // including base64/hex blob columns, while capping abuse.
+                    MaxLineSize = 64 * 1024 * 1024,
+    
+                    // Tolerate case-insensitively duplicate header names rather
+                    // than throwing ChoRecordConfigurationException. In-process Crystal
+                    // silently accepted such DataTables and bound to the first match; 
+                    AutoIncrementDuplicateColumnNames = true,
+                })
+                .Configure(c => c.FieldValueTrimOption = ChoFieldValueTrimOption.None)
+                .WithFirstLineHeader()
                 .QuoteAllFields()
                 .Configure(c => c.Encoding = Encoding.UTF8)
                 .Configure(c => c.MayContainEOLInData = true)
-                )
+            )
             {
                 int rowIdx = 0;
                 ChoDynamicObject e;
