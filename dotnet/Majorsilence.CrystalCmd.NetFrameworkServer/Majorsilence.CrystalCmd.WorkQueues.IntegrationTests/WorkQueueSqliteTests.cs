@@ -47,14 +47,14 @@ public class WorkQueueSqliteTests : WorkQueueTestBase
     // The server's readiness counts on this: a queue the query cannot run against throws,
     // rather than reading as an empty queue.
     [Test]
-    public void GetDepth_Throws_WhenTheQueueTablesAreNotThere()
+    public async Task GetDepth_Throws_WhenTheQueueTablesAreNotThere()
     {
         string path = Path.Combine(Path.GetTempPath(), $"crystalcmd-depth-tests-{Guid.NewGuid():N}.db");
         var queue = new WorkQueue(new WorkQueueSqlDefs(SqlType.Sqlite), SqlType.Sqlite,
             $"Data Source={path};", Channel, WorkQueue.DefaultLeaseMinutes);
         try
         {
-            Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => queue.GetDepth());
+            await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => queue.GetDepth());
         }
         finally
         {
