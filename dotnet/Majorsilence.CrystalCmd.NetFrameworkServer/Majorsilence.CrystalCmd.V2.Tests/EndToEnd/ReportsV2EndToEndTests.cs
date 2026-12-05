@@ -313,7 +313,7 @@ public class ReportsV2EndToEndTests
         using var client = _server.Client();
         string id = await CreateReport(request: new ReportRequestV2 { ExportAs = ExportTypes.WordDoc, Backend = RenderBackend.RptEngine });
         await client.UploadTableAsync(id, "EMPLOYEE", TableData.From(Employees()));
-        var ex = Assert.ThrowsAsync<CrystalCmdException>(() => client.SubmitAsync(id));
+        var ex = await Assert.ThrowsAsync<CrystalCmdException>(() => client.SubmitAsync(id));
         Assert.That(ex!.Message, Does.Contain("400").And.Contain("WordDoc"));
     }
 

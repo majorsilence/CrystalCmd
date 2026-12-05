@@ -6,7 +6,7 @@ using Majorsilence.CrystalCmd.Storage;
 namespace Majorsilence.CrystalCmd.V2.Tests.Storage;
 
 /// <summary>
-/// What every file store must do, run against each provider: a folder, MinIO (S3) and an
+/// What every file store must do, run against each provider: a folder, RustFS (S3) and an
 /// OpenSSH SFTP server. A container that cannot start skips its fixture,
 /// except where CRYSTALCMD_REQUIRE_CONTAINERS says it must start (the Linux build pipeline).
 /// </summary>
@@ -85,9 +85,9 @@ public abstract class FileStoreContractTests
     }
 
     [Test]
-    public void Download_MissingKey_IsFileNotFound()
+    public async Task Download_MissingKey_IsFileNotFound()
     {
-        Assert.ThrowsAsync<FileNotFoundException>(() => Download(Key("nope")));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => Download(Key("nope")));
     }
 
     [Test]
@@ -138,10 +138,10 @@ public abstract class FileStoreContractTests
     [TestCase("a\\b")]
     [TestCase("c:/x")]
     [TestCase("trailing/")]
-    public void InvalidKeys_AreRefused(string key)
+    public async Task InvalidKeys_AreRefused(string key)
     {
-        Assert.ThrowsAsync<ArgumentException>(() => Store.UploadAsync(key, new MemoryStream(new byte[] { 1 })));
-        Assert.ThrowsAsync<ArgumentException>(() => Store.GetInfoAsync(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.UploadAsync(key, new MemoryStream(new byte[] { 1 })));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.GetInfoAsync(key));
     }
 
     /// <summary>A stream that reads forward only and does not know its length.</summary>
@@ -187,7 +187,7 @@ public class FileSystemFileStoreTests : FileStoreContractTests
     public async Task AnInterruptedUpload_LeavesNoFileUnderTheKey()
     {
         var failing = new FailAfterStream(new MemoryStream(RandomBytes(5_000_000)), 1_000_000);
-        Assert.ThrowsAsync<IOException>(() => Store.UploadAsync(Prefix + "/half", failing));
+        await Assert.ThrowsAsync<IOException>(() => Store.UploadAsync(Prefix + "/half", failing));
         Assert.That(await Store.GetInfoAsync(Prefix + "/half"), Is.Null);
         Assert.That(Directory.GetFiles(Path.Combine(_root, Prefix)), Is.Empty, "the partial file is removed");
     }
@@ -259,11 +259,11 @@ public class S3FileStoreTests : FileStoreContractTests
     }
 
     [Test]
-    public void WrongCredentials_AreReported()
+    public async Task WrongCredentials_AreReported()
     {
         using var bad = FileStoreFactory.Create("s3",
             $"endpoint={_s3!.Hostname}:{_s3.GetMappedPublicPort(9000)};bucket=crystalcmd-tests;accesskey=crystalcmd;secretkey=wrong;secure=false");
-        var ex = Assert.ThrowsAsync<IOException>(() => bad.UploadAsync("x", new MemoryStream(new byte[] { 1 })));
+        var ex = await Assert.ThrowsAsync<IOException>(() => bad.UploadAsync("x", new MemoryStream(new byte[] { 1 })));
         Assert.That(ex!.Message, Does.Contain("403"));
     }
 }
@@ -309,10 +309,10 @@ public class SftpFileStoreTests : FileStoreContractTests
     }
 
     [Test]
-    public void AHostKeyThatDoesNotMatchThePin_IsRefused()
+    public async Task AHostKeyThatDoesNotMatchThePin_IsRefused()
     {
         using var pinned = FileStoreFactory.Create("sftp", _connection + ";hostkeysha256=SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-        Assert.That(async () => await pinned.GetInfoAsync("x"), Throws.InstanceOf<Exception>());
+        await Assert.CatchAsync<Exception>(() => pinned.GetInfoAsync("x"));
     }
 
     [Test]

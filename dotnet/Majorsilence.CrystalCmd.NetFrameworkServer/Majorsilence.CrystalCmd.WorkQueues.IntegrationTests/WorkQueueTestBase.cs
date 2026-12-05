@@ -143,7 +143,7 @@ public abstract class WorkQueueTestBase
         var itemId = Guid.NewGuid().ToString();
         await queue.Enqueue(MakeQueueItem(itemId));
 
-        Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await queue.Dequeue(_ => throw new InvalidOperationException("boom"));
         });
@@ -339,7 +339,7 @@ public abstract class WorkQueueTestBase
         await queue.Dequeue(async workItem => MakeReport(workItem.Id));
 
         // Nothing is old enough to be deleted here, but the queries must execute cleanly.
-        Assert.DoesNotThrowAsync(async () => await queue.GarbageCollection());
+        await Assert.DoesNotThrowAsync(async () => await queue.GarbageCollection());
     }
 
     // -------------------------------------------------------------------------
@@ -399,7 +399,7 @@ public abstract class WorkQueueTestBase
         await fresh.Dequeue(async workItem => MakeReport(workItem.Id, new byte[] { 7 }));
         reclaimedAndDone.SetResult();
 
-        Assert.ThrowsAsync<LeaseLostException>(async () => await staleRun);
+        await Assert.ThrowsAsync<LeaseLostException>(async () => await staleRun);
         var (report, status, _) = await fresh.Get(itemId);
         Assert.That(status, Is.EqualTo(WorkItemStatus.Completed));
         Assert.That(report!.FileContent, Is.EqualTo(new byte[] { 7 }), "the reclaiming worker's result stands");

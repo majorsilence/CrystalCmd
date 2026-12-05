@@ -358,11 +358,11 @@ namespace Majorsilence.CrystalCmd.ClientTests
         // An explicit request for that backend with something its rule rejects is a 400
         // naming the rule, not a wrong document and not a silent fall-back.
         [Test]
-        public void Test_RptEngineBackend_RefusesWhatTheRuleRejects()
+        public async Task Test_RptEngineBackend_RefusesWhatTheRuleRejects()
         {
             var data = new Data { Backend = RenderBackend.RptEngine, ExportAs = ExportTypes.TEXT };
 
-            var ex = Assert.ThrowsAsync<HttpRequestException>(async () =>
+            var ex = await Assert.ThrowsAsync<HttpRequestException>(async () =>
                 await CreatePdfFromReport("thereport.rpt", "rptengine_refused.txt", data));
 
             Assert.That(ex.Message, Does.Contain("RptEngine").And.Contain("TEXT"));

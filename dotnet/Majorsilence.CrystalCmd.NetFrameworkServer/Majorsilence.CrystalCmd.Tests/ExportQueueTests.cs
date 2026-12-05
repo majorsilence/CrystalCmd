@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using System;
+using System.Threading.Tasks;
 using System.Diagnostics;
 using System.IO;
 
@@ -45,7 +46,7 @@ namespace Majorsilence.CrystalCmd.Tests
 
         // A failing export used to propagate before cleanup, leaking the working folder.
         [Test]
-        public void ProcessDataCleansUpWorkingDirWhenExportThrows()
+        public async Task ProcessDataCleansUpWorkingDirWhenExportThrows()
         {
             var queue = new ExportQueue(_mockLogger.Object, ExportQueue.ReportsChannel);
             string id = Guid.NewGuid().ToString();
@@ -56,7 +57,7 @@ namespace Majorsilence.CrystalCmd.Tests
                 Data = new CrystalCmd.Common.Data() { ExportAs = Common.ExportTypes.PDF }
             };
 
-            Assert.CatchAsync<Exception>((AsyncTestDelegate)(async () => await queue.ProcessData(item, null)));
+            await Assert.CatchAsync<Exception>(async () => await queue.ProcessData(item, null));
             Assert.That(Directory.Exists(WorkingDirFor(id)), Is.False,
                 "working folder should be deleted even when the export fails");
         }

@@ -16,6 +16,8 @@
   <ItemGroup>
     <PackageReference Include="Majorsilence.Crystal.RptEngine" />
     <PackageReference Include="ChoETL" />
+    <!-- Referenced directly to lift the vulnerable 4.4.3 that comes in transitively. -->
+    <PackageReference Include="System.Data.SqlClient" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>
 
