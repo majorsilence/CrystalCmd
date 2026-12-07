@@ -22,7 +22,7 @@
     <PackageVersion Include="Microsoft.CSharp" Version="4.7.0" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <!-- The 11.x Microsoft.Extensions packages do not support net8.0. -->
-    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="10.0.15" Condition="'$(TargetFramework)' == 'net8.0'" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.0" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.0" Condition="'$(TargetFramework)' != 'net8.0'" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.15" Condition="'$(TargetFramework)' == 'net8.0'" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.0" Condition="'$(TargetFramework)' != 'net8.0'" />
