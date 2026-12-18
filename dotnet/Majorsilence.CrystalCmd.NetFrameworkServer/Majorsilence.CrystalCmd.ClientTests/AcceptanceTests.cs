@@ -38,20 +38,24 @@ namespace Majorsilence.CrystalCmd.ClientTests
         // and the parameters from 95.7; the rest are unchanged. On 0.5.0 the plain report rose
         // from 95.0 and the parameters from 97.2, both to 100.0. The plain report scores 100.0
         // on that host but 97.4 on the windows-latest CI runner, where RptEngine's page has to
-        // move 6pt right and 6pt down to line up; it is recorded at the lower of the two.
+        // move 6pt right and 6pt down to line up; it is recorded at the lower of the two. On
+        // 0.7.0 the two subreport scenarios rose, from 35.5 and 88.0; the rest are unchanged.
         private static readonly Dictionary<string, double> Baseline = new()
         {
             ["dataset-report"] = 97.3,
             ["plain-report"] = 97.4,
             ["parameters"] = 100.0,
-            // The subreport's text lines up with Crystal's, but its frame stays the 15.4pt
-            // strip it was placed as: the engine does not grow a Rectangle with a subreport
-            // that grows inside it, where Crystal's frame wraps the whole subreport. 0.2.1
-            // scored 5.9; 0.3.1 scored 17.8, before the engine drew a subreport with no rows.
-            ["subreport-parameters"] = 35.5,
-            // The pushed rows line up; the frame sits a few pixels inside Crystal's. 0.3.0
-            // scored 67.9, with the frame missing and the rows about 11pt high.
-            ["subreport-data"] = 88.0,
+            // The subreport's text lines up with Crystal's and its frame grows with it, but the
+            // frame ends about 61pt above Crystal's. 0.2.1 scored 5.9; 0.3.1 scored 17.8, before
+            // the engine drew a subreport with no rows; 0.3.2 to 0.6.0 scored about 35, with the
+            // frame left the 15.4pt strip it was placed as.
+            ["subreport-parameters"] = 49.0,
+            // The pushed rows and the frame line up. 0.3.0 scored 67.9, with the frame missing
+            // and the rows about 11pt high; 0.3.2 to 0.6.0 scored about 88, with the frame a few
+            // pixels inside Crystal's. 0.7.0 scores 100.0 on the host above but 96.7 on the
+            // windows-latest CI runner, where, as with the plain report, RptEngine's page has to
+            // move 6pt right and 6pt down to line up; it is recorded at the lower of the two.
+            ["subreport-data"] = 96.7,
         };
 
         public sealed record Scenario(string Name, string Template, Func<Data> MakeData);
