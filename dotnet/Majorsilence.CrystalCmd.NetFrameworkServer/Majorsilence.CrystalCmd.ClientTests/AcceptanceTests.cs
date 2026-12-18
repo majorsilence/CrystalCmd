@@ -52,8 +52,10 @@ namespace Majorsilence.CrystalCmd.ClientTests
             ["subreport-parameters"] = 49.0,
             // The pushed rows and the frame line up. 0.3.0 scored 67.9, with the frame missing
             // and the rows about 11pt high; 0.3.2 to 0.6.0 scored about 88, with the frame a few
-            // pixels inside Crystal's. Measured on the host above, not yet on the CI runner.
-            ["subreport-data"] = 100.0,
+            // pixels inside Crystal's. 0.7.0 scores 100.0 on the host above but 96.7 on the
+            // windows-latest CI runner, where, as with the plain report, RptEngine's page has to
+            // move 6pt right and 6pt down to line up; it is recorded at the lower of the two.
+            ["subreport-data"] = 96.7,
         };
 
         public sealed record Scenario(string Name, string Template, Func<Data> MakeData);
