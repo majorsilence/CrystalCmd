@@ -17,4 +17,8 @@
     <PackageReference Include="Majorsilence.Crystal.Parser" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majorsilence.CrystalCmd.Routing.Tests" />
+  </ItemGroup>
+
 </Project>

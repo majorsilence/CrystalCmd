@@ -184,7 +184,7 @@ namespace Majorsilence.CrystalCmd.Client
                     }
                     catch (HttpRequestException hrex)
                     {
-                        throw new HttpRequestException(errorMessage, hrex);
+                        throw RequestFailed(errorMessage, hrex, response.StatusCode);
                     }
                 }
             }
@@ -275,7 +275,7 @@ namespace Majorsilence.CrystalCmd.Client
                     }
                     catch (HttpRequestException hrex)
                     {
-                        throw new HttpRequestException(errorMessage, hrex);
+                        throw RequestFailed(errorMessage, hrex, response.StatusCode);
                     }
                 }
                 await Task.Delay(1000, cancellationToken);
@@ -283,6 +283,24 @@ namespace Majorsilence.CrystalCmd.Client
 
             throw new CrystalCmdException("Polling timed out");
         }
+
+        private const string StatusCodeKey = "StatusCode";
+
+        // The server's own message, with the status it answered with. HttpRequestException has
+        // a StatusCode only from .NET 5 on, so it is in the exception's Data too.
+        private static HttpRequestException RequestFailed(string message, HttpRequestException inner, HttpStatusCode status)
+        {
+#if NET6_0_OR_GREATER
+            var failed = new HttpRequestException(message, inner, status);
+#else
+            var failed = new HttpRequestException(message, inner);
+#endif
+            failed.Data[StatusCodeKey] = (int)status;
+            return failed;
+        }
+
+        /// <summary>The status the server answered with, or null when there was no answer.</summary>
+        internal static int? StatusCodeOf(HttpRequestException ex) => ex.Data[StatusCodeKey] as int?;
 
         private static string Base64Encode(string plainText)
         {

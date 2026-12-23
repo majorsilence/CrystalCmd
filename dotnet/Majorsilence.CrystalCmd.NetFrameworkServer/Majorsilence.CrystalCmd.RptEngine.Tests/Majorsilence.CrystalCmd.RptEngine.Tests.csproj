@@ -15,6 +15,7 @@
     <PackageReference Include="NUnit3TestAdapter" />
     <PackageReference Include="NunitXml.TestLogger" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="PdfPig" />
   </ItemGroup>
 
   <ItemGroup>

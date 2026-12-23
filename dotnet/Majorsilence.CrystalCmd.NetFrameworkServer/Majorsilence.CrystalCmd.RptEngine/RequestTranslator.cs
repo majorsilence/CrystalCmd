@@ -133,32 +133,62 @@ public static class RequestTranslator
         return new TranslatedRequest { Overrides = overrides, Format = format, Warnings = warnings };
     }
 
-    // Tables pushed to subreports, each resolved to the subreport the template names the way
-    // SubReportParameters are. A subreport renders from one flattened table, as the main
-    // report does, so a second table for the same subreport is refused. An empty table gets
-    // the subreport's own columns, as the main report's does.
+    // Tables pushed to subreports, each resolved to the subreport the template names. One the
+    // template does not have is skipped with a warning, as the Crystal worker skips it: a
+    // caller serving many templates pushes for every subreport any of them might have. A
+    // subreport renders from one flattened table, so a second table for the same subreport is
+    // refused; the same table pushed twice is not a second one. An empty table gets the
+    // subreport's own columns, as the main report's does.
     private static void SubreportTables(Data data, IReadOnlyList<PushedTable> streamed, ReportAnalysis analysis,
         RuntimeOverrides overrides, List<string> warnings)
     {
+        // In the order the Crystal worker binds them.
         var pushed = data.SubReportDataTables
-            .Select(s => (ReportName: s.ReportName, TableName: s.TableName, Load: s.DataTable is null ? null : (Func<DataTable>)(() => CsvTableReader.CreateTableEtl(s.DataTable))))
-            .Concat(streamed.Where(p => p.SubReportName is not null).Select(p => (ReportName: p.SubReportName!, TableName: p.TableName, Load: (Func<DataTable>?)p.Load)))
-            .Concat(data.EmptySubReportDataTables.Select(s => (ReportName: s.ReportName, TableName: s.TableName, Load: (Func<DataTable>?)null)));
-        foreach (var (reportName, tableName, load) in pushed)
+            .Select(s => new SubreportPush(s.ReportName, s.TableName, s.DataTable, s.DataTable is null ? null : () => CsvTableReader.CreateTableEtl(s.DataTable)))
+            .Concat(streamed.Where(p => p.SubReportName is not null).Select(p => new SubreportPush(p.SubReportName!, p.TableName, null, p.Load)))
+            .Concat(data.EmptySubReportDataTables.Select(s => new SubreportPush(s.ReportName, s.TableName, null, null)));
+
+        var bySubreport = pushed
+            .Select(p => (Target: ResolveSubreport(p.ReportName, analysis, warnings, "SubReportDataTables", p.TableName ?? string.Empty), Push: p))
+            .Where(p => p.Target is not null)
+            .GroupBy(p => p.Target!, p => p.Push);
+        foreach (var subreport in bySubreport)
         {
-            string? target = ResolveSubreportName(reportName, analysis, warnings, "SubReportDataTables");
-            if (target is null) continue;
-            if (overrides.SubreportData.ContainsKey(target))
+            string target = subreport.Key.SubreportName;
+            var tables = subreport.Key.DataTables;
+            var distinct = subreport
+                .GroupBy(p => FindTable(p.TableName ?? string.Empty, tables)?.TableName ?? p.TableName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .Select(g => OnePush(g.ToList(), g.Key, target, warnings))
+                .ToList();
+            if (distinct.Count > 1)
                 throw new NotServiceableException(
                     $"The request pushes more than one table to subreport '{target}'; this backend renders a subreport from one flattened table.");
 
-            var tables = analysis.Subreports.First(s => s.SubreportName == target).DataTables;
-            if (!string.IsNullOrEmpty(tableName))
-                CheckTableName(tableName, tables, warnings, $"SubReportDataTables ({target})");
-            overrides.SubreportData[target] = load is null
-                ? EmptyTable(tableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
-                : load();
+            var push = distinct[0];
+            if (!string.IsNullOrEmpty(push.TableName))
+                CheckTableName(push.TableName, tables, warnings, $"SubReportDataTables ({target})");
+            overrides.SubreportData[target] = push.Load is null
+                ? EmptyTable(push.TableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
+                : push.Load();
         }
+    }
+
+    /// <param name="Csv">The table's CSV text, when it came as that.</param>
+    /// <param name="Load">Null for an empty table.</param>
+    private sealed record SubreportPush(string ReportName, string? TableName, string? Csv, Func<DataTable>? Load);
+
+    // Callers that do not know which name a template uses push the same table under "Sub" and
+    // "Sub.rpt". Crystal finds a subreport only by its exact name, and the last table bound to
+    // it is the one that prints, so that is the one kept.
+    private static SubreportPush OnePush(List<SubreportPush> pushes, string tableName, string target, List<string> warnings)
+    {
+        var kept = pushes.LastOrDefault(p => p.ReportName == target) ?? pushes[^1];
+        // Tables that arrive as data are not loaded to compare them.
+        bool Same(SubreportPush p) => ReferenceEquals(p, kept)
+            || (p.Csv is not null ? p.Csv == kept.Csv : p.Load is null && kept.Load is null);
+        if (!pushes.All(Same))
+            warnings.Add($"SubReportDataTables ({target}): table '{tableName}' is pushed {pushes.Count} times, to {string.Join(" and ", pushes.Select(p => $"'{p.ReportName}'").Distinct())}; the last pushed to '{kept.ReportName}' is used");
+        return kept;
     }
 
     /// <summary>The engine's format for a request's export type, or a refusal for the three with no equivalent.</summary>
@@ -210,26 +240,32 @@ public static class RequestTranslator
     }
 
     // Callers name a subreport the way the Crystal runtime does, usually the imported
-    // file's name with or without ".rpt"; the template records the placed object's name
-    // ("Subreport1"). Exact first, then without the extension, then the only subreport
-    // there is; otherwise a warning and the values are skipped.
-    private static string? ResolveSubreportName(string requested, ReportAnalysis analysis, List<string> warnings, string label)
+    // file's name with or without ".rpt"; the template may record the placed object's name
+    // ("Subreport1"). Exact first, then without the extension on either, then the only
+    // subreport there is; otherwise a warning and the values are skipped.
+    private static string? ResolveSubreportName(string requested, ReportAnalysis analysis, List<string> warnings, string label) =>
+        ResolveSubreport(requested, analysis, warnings, label, null)?.SubreportName;
+
+    // Given a table's name, the only subreport takes it when it has a table of that name: a
+    // caller also pushes tables for subreports this template does not have.
+    private static SubreportAnalysis? ResolveSubreport(string requested, ReportAnalysis analysis, List<string> warnings, string label, string? tableName)
     {
         if (string.IsNullOrWhiteSpace(requested))
         {
             warnings.Add($"{label}: an entry has no ReportName and is skipped");
             return null;
         }
-        string bare = requested.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) ? requested[..^4] : requested;
+        static string Bare(string n) => n.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
         var hit = analysis.Subreports.FirstOrDefault(s => string.Equals(s.SubreportName, requested, StringComparison.OrdinalIgnoreCase))
-               ?? analysis.Subreports.FirstOrDefault(s => string.Equals(s.SubreportName, bare, StringComparison.OrdinalIgnoreCase));
-        if (hit is not null) return hit.SubreportName;
-        if (analysis.Subreports.Count == 1)
+               ?? analysis.Subreports.FirstOrDefault(s => string.Equals(Bare(s.SubreportName), Bare(requested.Trim()), StringComparison.OrdinalIgnoreCase));
+        if (hit is not null) return hit;
+        if (analysis.Subreports.Count == 1
+            && (tableName is null || analysis.Subreports[0].DataTables.Any(t => string.Equals(t.TableName, tableName, StringComparison.OrdinalIgnoreCase))))
         {
             warnings.Add($"{label}: no subreport named '{requested}'; applied to the report's only subreport, '{analysis.Subreports[0].SubreportName}'");
-            return analysis.Subreports[0].SubreportName;
+            return analysis.Subreports[0];
         }
-        warnings.Add($"{label}: no subreport named '{requested}' (the report has {(analysis.Subreports.Count == 0 ? "none" : string.Join(", ", analysis.Subreports.Select(s => s.SubreportName)))}); skipped");
+        warnings.Add($"{label}: no subreport named '{requested}' (the report has {(analysis.Subreports.Count == 0 ? "none" : string.Join(", ", analysis.Subreports.Select(s => s.SubreportName)))}); {(string.IsNullOrEmpty(tableName) ? "" : $"table '{tableName}' is ")}skipped");
         return null;
     }
 }

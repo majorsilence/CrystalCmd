@@ -1,5 +1,6 @@
 using System.Data;
 using Majorsilence.CrystalCmd.Common;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Majorsilence.CrystalCmd.RptEngine.Tests;
@@ -61,6 +62,61 @@ public class RptEngineBackendTests
         var export = new RptEngineExporter(NullLogger.Instance).Export(Sample("thereport_wth_parameters.rpt"), data);
 
         AssertPdf(export);
+    }
+
+    // The words a report's PDF prints.
+    private static List<string> Printed(string template, Data data, ILogger? logger = null)
+    {
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(new RptEngineExporter(logger ?? NullLogger.Instance).Export(Sample(template), data).Content);
+        return pdf.GetPages().SelectMany(p => p.GetWords()).Select(w => w.Text).ToList();
+    }
+
+    // A caller that serves many templates pushes for every subreport any of them might have,
+    // under both names, some of it with neither rows nor columns.
+    [Test]
+    public void Export_IgnoresTablesForASubreportTheTemplateDoesNotHave()
+    {
+        var data = new Data();
+        data.AddData("EMPLOYEE", Employees());
+        foreach (string name in new[] { "Signup", "Signup.rpt" })
+        {
+            data.AddData(name, "Keys", Employees());
+            data.AddData(name, "Logo", new DataTable());
+        }
+        var log = new Warnings();
+
+        var printed = Printed("the_dotnet_dataset_report.rpt", data, log);
+
+        Assert.That(printed, Has.One.EqualTo("ZZZ-PUSHED-SMITH"));
+        Assert.That(log.Where(w => w.Contains("no subreport named 'Signup")), Has.Exactly(4).Items);
+    }
+
+    // The template's one subreport is another one, and keeps its own rows.
+    [Test]
+    public void Export_LeavesTheOnlySubreportsDataAlone_WhenTablesAreForAnother()
+    {
+        var other = Employees();
+        foreach (DataRow row in other.Rows) row["LAST_NAME"] = "ZZZ-NOT-FOR-THIS-ONE";
+        var data = new Data();
+        data.AddData("the_dotnet_dataset_report", "EMPLOYEE", Employees());
+        data.AddData("the_dotnet_dataset_report.rpt", "EMPLOYEE", Employees());
+        data.AddData("Signup", "Keys", other);
+        data.AddData("Signup.rpt", "Logo", other);
+
+        var printed = Printed("thereport_with_subreport_with_dotnet_dataset.rpt", data);
+
+        Assert.That(printed, Has.One.EqualTo("ZZZ-PUSHED-SMITH"), "pushed under two names, printed once");
+        Assert.That(printed, Does.Not.Contain("ZZZ-NOT-FOR-THIS-ONE"));
+    }
+
+    private sealed class Warnings : List<string>, ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? error, Func<TState, Exception?, string> format)
+        {
+            if (level == LogLevel.Warning) Add(format(state, error));
+        }
     }
 
     [TestCase(ExportTypes.CSV, "csv")]

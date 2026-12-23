@@ -379,6 +379,9 @@ namespace Majorsilence.CrystalCmd.ClientTests
 
             var plain = new Data { Backend = RenderBackend.Auto };
             plain.AddData("EMPLOYEE", GetTable());
+            // Tables for a subreport the template does not have refuse nothing.
+            plain.AddData("Signup", "Keys", GetTable());
+            plain.AddData("Signup.rpt", "Logo", GetTable());
             await CreatePdfFromReport("the_dotnet_dataset_report.rpt", "auto_dataset_report.pdf", plain);
 
             var withSubreportData = new Data { Backend = RenderBackend.Auto };
