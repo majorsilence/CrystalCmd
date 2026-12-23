@@ -39,9 +39,10 @@ setup_buildx() {
     done
 }
 
-# Pushes <image>:<version>-<base> and <image>:<base>, or <image>:<release> and <image>:latest
-# when a release is given, as publish-docker.yml tags them. The last three arguments are optional: the build context, the platforms
-# (the builder's own when empty) and the release.
+# Pushes <image>:<version>-<base> and <image>:<base>, or only <image>:<release> when a release is
+# given. "latest" is left to publish-docker.yml, which knows whether the release is the latest.
+# The last three arguments are optional: the build context, the platforms (the builder's own when
+# empty) and the release.
 build_and_tag_image() {
     local dockerfile_name=$1
     local image_name=$2
@@ -58,7 +59,7 @@ build_and_tag_image() {
     local folder_name
     folder_name=$(echo "$image_name" | awk -F/ '{print $NF}')
 
-    docker buildx build -f "$dockerfile_name" ${platforms:+--platform "$platforms"} --progress plain --provenance=true --sbom=true --output "type=oci,name=$image_name:$base_image,oci-mediatypes=true,compression=zstd,force-compression=true,tar=false,dest=$cwd/build/oci/$folder_name" "$context"
+    docker buildx build -f "$dockerfile_name" ${platforms:+--platform "$platforms"} ${build_args:+--build-arg "$build_args"} --progress plain --provenance=true --sbom=true --output "type=oci,name=$image_name:$base_image,oci-mediatypes=true,compression=zstd,force-compression=true,tar=false,dest=$cwd/build/oci/$folder_name" "$context"
 
     echo "push $image_name image"
     #docker push $image_name:$base_image
@@ -66,7 +67,7 @@ build_and_tag_image() {
 
     local tags=("$image_version-$base_image" "$base_image")
     if [ -n "$release" ]; then
-        tags=("$release" "latest")
+        tags=("$release")
     fi
     local tag
     for tag in "${tags[@]}"; do
