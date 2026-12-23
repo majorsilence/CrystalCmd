@@ -33,12 +33,17 @@ build oci and push to dockerhub
 
 `Dockerfile.crystalcmd.rptengine.workeronly` builds the worker that renders with
 [Majorsilence.Crystal](https://github.com/majorsilence/majorsilence.crystal) instead of the
-SAP runtime. It is plain ASP.NET Core 10 on Ubuntu, with no Wine, no Xvfb and no SAP install. It
-builds from source, so its context is the solution folder:
+SAP runtime. It is plain ASP.NET Core 10 on Ubuntu 24.04 chiseled, with no Wine, no Xvfb and no
+SAP install. It builds for amd64 and arm64, from source, so its context is the solution folder:
 
 ```bash
 docker build -f dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly -t crystalcmd-rptengine-worker dotnet/Majorsilence.CrystalCmd.NetFrameworkServer
 ```
+
+This image and the API's (`Dockerfile.crystalcmd.apionly`) are built on
+`aspnet:10.0-noble-chiseled-extra`, which has no shell, package manager or curl. `docker exec`
+into a shell does not work, and an image built `FROM` one of them cannot run `apt`. Probe the
+health endpoints from outside the container.
 
 It takes the work queue settings the other images take (`WorkQueue__SqlType`,
 `WorkQueue__SqlConnection`) and consumes the `rptengine-reports` and `rptengine-analyzer`

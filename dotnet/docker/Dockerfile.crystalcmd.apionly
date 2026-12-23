@@ -1,30 +1,31 @@
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+# The CrystalCmd API from its release zip. The final image is Ubuntu 24.04 chiseled: no
+# shell, no package manager and no curl, so everything that needs them happens in the first
+# stage. The zip is portable, so the same stage serves every architecture.
+FROM --platform=$BUILDPLATFORM ubuntu:24.04 AS download
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libarchive-tools \
+    && rm -rf /var/lib/apt/lists/*
+ARG A_CRYSTALCMD_VERSION="2.0.17"
+RUN mkdir -p /CrystalCMD/Majorsilence.CrystalCmd.Server \
+    && curl -fSL --retry 3 -o /tmp/server.zip "https://github.com/majorsilence/CrystalCmd/releases/download/v$A_CRYSTALCMD_VERSION/Majorsilence.CrystalCmd.Server$A_CRYSTALCMD_VERSION.zip" \
+    && bsdtar -xf /tmp/server.zip -C /CrystalCMD/Majorsilence.CrystalCmd.Server
+
+# "extra" is the chiseled variant with ICU and tzdata, as the full aspnet image has.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
 
 EXPOSE 5000
 EXPOSE 5001
 
-ARG DEBIAN_FRONTEND=noninteractive
 LABEL maintainer="Peter Gill <peter@majorsilence.com>"
 ADD VERSION_CRYSTALCMD .
 
-ARG A_CRYSTALCMD_VERSION="2.0.6"
-
-# Turn off Fixme warnings
+ARG A_CRYSTALCMD_VERSION="2.0.17"
 ENV CRYSTALCMD_VERSION=$A_CRYSTALCMD_VERSION
 
-RUN apt update && apt install libarchive-tools curl -y \
-    && mkdir -p /CrystalCMD/Majorsilence.CrystalCmd.Server$CRYSTALCMD_VERSION \
-    && cd /CrystalCMD/Majorsilence.CrystalCmd.Server$CRYSTALCMD_VERSION \
-    && curl -SL https://github.com/majorsilence/CrystalCmd/releases/download/v$CRYSTALCMD_VERSION/Majorsilence.CrystalCmd.Server$CRYSTALCMD_VERSION.zip | bsdtar -xvf- \
-    && cd /CrystalCMD \
-    && mv /CrystalCMD/Majorsilence.CrystalCmd.Server$CRYSTALCMD_VERSION/ /CrystalCMD/Majorsilence.CrystalCmd.Server/ \
-    && apt remove curl libarchive-tools -y \
-    && rm -rf /tmp/* \
-    && apt clean \
-    && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
-
+COPY --from=download /CrystalCMD /CrystalCMD
 WORKDIR /CrystalCMD/Majorsilence.CrystalCmd.Server
-# USER app is the default starting with aspnet:8.0 images
+# The chiseled image's default user already, stated here so it cannot be lost.
 # See https://devblogs.microsoft.com/dotnet/running-nonroot-kubernetes-with-dotnet/ and 
 # https://devblogs.microsoft.com/dotnet/securing-containers-with-rootless/
 USER $APP_UID
