@@ -64,6 +64,39 @@ namespace Majorsilence.CrystalCmd.Tests
         }
 
         [Test]
+        public void CreateTableEtl_PreservesBlankLinesInMultiLineStringValue()
+        {
+            // A string value can start with a line break and can contain others. ChoETL trims
+            // field values by default, which would strip the leading break, so check that every
+            // line break survives the CSV round-trip and none is read as a record separator.
+            var dt = new DataTable("EARNINGS");
+            dt.Columns.Add("CODE", typeof(string));
+            dt.Columns.Add("HOURS", typeof(string));
+            dt.Columns.Add("DESCRIPTION", typeof(string));
+
+            var row = dt.NewRow();
+            row["CODE"] = "0136";
+            row["HOURS"] = Environment.NewLine + "5.000";
+            row["DESCRIPTION"] = "line one" + Environment.NewLine + "line two";
+            dt.Rows.Add(row);
+
+            var reportData = new Common.Data()
+            {
+                DataTables = new Dictionary<string, string>(),
+                MoveObjectPosition = new List<Common.MoveObjects>(),
+                Parameters = new Dictionary<string, object>(),
+                ExportAs = Common.ExportTypes.PDF
+            };
+            reportData.AddData("EARNINGS", dt);
+
+            var result = CsvReader.CreateTableEtl(reportData.DataTables["EARNINGS"]);
+
+            Assert.That(result.Rows.Count, Is.EqualTo(1), "embedded line breaks must not create extra rows");
+            Assert.That(result.Rows[0]["HOURS"], Is.EqualTo(Environment.NewLine + "5.000"), "the leading blank line must survive the CSV round-trip");
+            Assert.That(result.Rows[0]["DESCRIPTION"], Is.EqualTo("line one" + Environment.NewLine + "line two"));
+        }
+
+        [Test]
         public void DuplicateColumnNames_CaseInsensitive_DoesNotThrow()
         {
             // Simulates the merged DataTable produced by Cheque Register and any
