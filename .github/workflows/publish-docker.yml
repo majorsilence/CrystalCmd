@@ -28,9 +28,11 @@ on:
 permissions:
   contents: read
 
-# One at a time, so two releases cannot race for the "latest" tag.
+# One at a time, so two releases cannot race for the "latest" tag. The others wait
+# their turn: by default a third run would cancel the one waiting.
 concurrency:
   group: publish-docker
+  queue: max
   cancel-in-progress: false
 
 env:
@@ -97,7 +99,9 @@ jobs:
         with:
           context: dotnet/docker
           file: dotnet/docker/Dockerfile.crystalcmd.apionly
-          build-args: A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+            A_CRYSTALCMD_TAG=${{ env.TAG }}
           load: true
           tags: crystalcmd-api-only:test
       - name: Build the worker image to test
@@ -128,7 +132,9 @@ jobs:
         with:
           context: dotnet/docker
           file: dotnet/docker/Dockerfile.crystalcmd.apionly
-          build-args: A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+            A_CRYSTALCMD_TAG=${{ env.TAG }}
           platforms: linux/amd64,linux/arm64
           provenance: true
           sbom: true

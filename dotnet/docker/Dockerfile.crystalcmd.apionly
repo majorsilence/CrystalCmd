@@ -7,8 +7,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libarchive-tools \
     && rm -rf /var/lib/apt/lists/*
 ARG A_CRYSTALCMD_VERSION="2.0.18"
+# The release's tag, for one that is not "v" and the version.
+ARG A_CRYSTALCMD_TAG=""
 RUN mkdir -p /CrystalCMD/Majorsilence.CrystalCmd.Server \
-    && curl -fSL --retry 3 -o /tmp/server.zip "https://github.com/majorsilence/CrystalCmd/releases/download/v$A_CRYSTALCMD_VERSION/Majorsilence.CrystalCmd.Server$A_CRYSTALCMD_VERSION.zip" \
+    && curl -fSL --retry 3 -o /tmp/server.zip "https://github.com/majorsilence/CrystalCmd/releases/download/${A_CRYSTALCMD_TAG:-v$A_CRYSTALCMD_VERSION}/Majorsilence.CrystalCmd.Server$A_CRYSTALCMD_VERSION.zip" \
     && bsdtar -xf /tmp/server.zip -C /CrystalCMD/Majorsilence.CrystalCmd.Server
 
 # "extra" is the chiseled variant with ICU and tzdata, as the full aspnet image has.
