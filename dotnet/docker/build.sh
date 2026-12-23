@@ -39,8 +39,8 @@ setup_buildx() {
     done
 }
 
-# Pushes <image>:<version>-<base> and <image>:<base>, and <image>:<release>-<base> when a
-# release is given. The last three arguments are optional: the build context, the platforms
+# Pushes <image>:<version>-<base> and <image>:<base>, or <image>:<release> and <image>:latest
+# when a release is given, as publish-docker.yml tags them. The last three arguments are optional: the build context, the platforms
 # (the builder's own when empty) and the release.
 build_and_tag_image() {
     local dockerfile_name=$1
@@ -64,11 +64,14 @@ build_and_tag_image() {
     #docker push $image_name:$base_image
     #docker push $image_name:$image_version-$base_image
 
-    skopeo copy --all "oci:$cwd/build/oci/$folder_name:$base_image" "docker://docker.io/$image_name:$image_version-$base_image"
-    skopeo copy --all "oci:$cwd/build/oci/$folder_name:$base_image" "docker://docker.io/$image_name:$base_image"   
+    local tags=("$image_version-$base_image" "$base_image")
     if [ -n "$release" ]; then
-        skopeo copy --all "oci:$cwd/build/oci/$folder_name:$base_image" "docker://docker.io/$image_name:$release-$base_image"
+        tags=("$release" "latest")
     fi
+    local tag
+    for tag in "${tags[@]}"; do
+        skopeo copy --all "oci:$cwd/build/oci/$folder_name:$base_image" "docker://docker.io/$image_name:$tag"
+    done
 }
 
 # The rptengine worker is built from source. Take the source of the release being published,
@@ -110,7 +113,9 @@ build_and_tag_image "Dockerfile.wine.ubuntu" "majorsilence/dotnet_framework_wine
 build_and_tag_image "Dockerfile.crystalcmd.workeronly.alpine" "majorsilence/dotnet_framework_wine_crystalcmd_workeronly" "alpine" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version"
 build_and_tag_image "Dockerfile.crystalcmd.workeronly.ubuntu" "majorsilence/dotnet_framework_wine_crystalcmd_workeronly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version"
 
-# The Majorsilence.CrystalCmd.Testcontainers package runs these two by its own version, as
-# <release>-ubuntu, so they carry that tag as well.
-build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/dotnet_framework_wine_crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH" "$crystal_cmd_version"
+# The Majorsilence.CrystalCmd.Testcontainers package runs these two by its own version, so
+# they are tagged with the release.
+build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH" "$crystal_cmd_version"
+# The name the API image had before, for deployments that still pull it.
+build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/dotnet_framework_wine_crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH"
 build_and_tag_image "Dockerfile.crystalcmd.rptengine.workeronly" "majorsilence/crystalcmd_rptengine_workeronly" "ubuntu" "$crystal_cmd_version-3" "" "$rptengine_source" "$MULTI_ARCH" "$crystal_cmd_version"

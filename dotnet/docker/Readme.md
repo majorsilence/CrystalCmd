@@ -29,6 +29,13 @@ build oci and push to dockerhub
 ./build.sh
 ```
 
+Publishing a GitHub release already pushes the API and Majorsilence.Crystal worker images; the
+script is for the Wine images, and pushes those two again.
+
+The API image is `majorsilence/crystalcmd_apionly`, and the worker is
+`majorsilence/crystalcmd_rptengine_workeronly`. Neither contains Wine. The API's earlier name,
+`majorsilence/dotnet_framework_wine_crystalcmd_apionly`, is updated only by the script.
+
 The API and Majorsilence.Crystal worker images are pushed for amd64 and arm64, so the machine
 needs emulation for the other one; the script says how to install it. The worker is built from
 the source of the release in `VERSION_CRYSTALCMD`, so that tag has to be fetched.
