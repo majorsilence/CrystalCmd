@@ -42,6 +42,10 @@ must equal it. A tag that does not match fails the release before anything is bu
    [Publish to nuget.org](.github/workflows/publish-nuget.yml) workflow then pushes the
    release's packages to nuget.org with Trusted Publishing, so no API key is stored in the
    repository. It refuses any package whose version is not the release's.
+5. Set the version in `dotnet/docker/VERSION_CRYSTALCMD` and the `A_CRYSTALCMD_VERSION` defaults
+   beside it, and run `dotnet/docker/build.sh` to publish the images. The
+   `Majorsilence.CrystalCmd.Testcontainers` package runs the images of its own version, so it
+   does not work until they are published.
 
 # Git history rewrite (June 2026)
 
@@ -477,6 +481,12 @@ Try your own templates with `Backend` set on a few requests before changing the 
 4. **Send requests to it.** Set `Backend` on a request, or set `Routing__DefaultBackend` on
    the server to `Auto` to send it everything it can serve. Keep the Crystal worker running
    for the rest, unless every request is known to pass the rule.
+
+## Testing reports in another repository
+
+The `Majorsilence.CrystalCmd.Testcontainers` package starts the API and this worker in
+containers from a .NET integration test. See
+[its readme](dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.Testcontainers/README.md).
 
 # Crystal report examples
 

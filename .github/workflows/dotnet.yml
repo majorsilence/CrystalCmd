@@ -144,6 +144,15 @@ jobs:
         done
         docker logs rptengine-worker
         exit 1
+    # The Testcontainers package that other repositories test their reports with, on the worker
+    # image above and an API image of the latest release, since the API's is built from its zip.
+    - name: Test the Testcontainers package
+      env:
+        CRYSTALCMD_TEST_API_IMAGE: crystalcmd-api-only:ci
+        CRYSTALCMD_TEST_WORKER_IMAGE: crystalcmd-rptengine-worker:ci
+      run: |
+        docker build -f dotnet/docker/Dockerfile.crystalcmd.apionly -t crystalcmd-api-only:ci dotnet/docker
+        dotnet test dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.Testcontainers.Tests/Majorsilence.CrystalCmd.Testcontainers.Tests.csproj --configuration Release --logger "nunit"
     - name: Record Test Report
       uses: dorny/test-reporter@a43b3a5f7366b97d083190328d2c652e1a8b6aa2 # v3.0.0
       if: success() || failure() # run this step even if previous step failed

@@ -1,0 +1,114 @@
+using Majorsilence.CrystalCmd.Client;
+using Majorsilence.CrystalCmd.Common;
+using Majorsilence.CrystalCmd.Common.V2;
+using UglyToad.PdfPig;
+
+namespace Majorsilence.CrystalCmd.Testcontainers.Tests;
+
+/// <summary>
+/// Renders through the containers. The images of the version being built are not published yet,
+/// so these run on local ones, named by CRYSTALCMD_TEST_API_IMAGE and
+/// CRYSTALCMD_TEST_WORKER_IMAGE. They skip where those are unset, except where
+/// CRYSTALCMD_REQUIRE_CONTAINERS says they must run (the Linux build pipeline).
+/// </summary>
+public class CrystalCmdContainersTests
+{
+    private CrystalCmdContainers? _crystal;
+
+    [OneTimeSetUp]
+    public async Task Start()
+    {
+        var apiImage = Environment.GetEnvironmentVariable("CRYSTALCMD_TEST_API_IMAGE");
+        var workerImage = Environment.GetEnvironmentVariable("CRYSTALCMD_TEST_WORKER_IMAGE");
+        if (string.IsNullOrEmpty(apiImage) || string.IsNullOrEmpty(workerImage))
+        {
+            const string message = "CRYSTALCMD_TEST_API_IMAGE and CRYSTALCMD_TEST_WORKER_IMAGE name no images to test.";
+            if (Environment.GetEnvironmentVariable("CRYSTALCMD_REQUIRE_CONTAINERS") == "true")
+                Assert.Fail(message);
+            Assert.Ignore(message);
+        }
+
+        _crystal = new CrystalCmdContainers(new CrystalCmdOptions { ApiImage = apiImage!, WorkerImage = workerImage! });
+        await _crystal.StartAsync();
+    }
+
+    [OneTimeTearDown]
+    public async Task Stop()
+    {
+        if (_crystal is not null)
+            await _crystal.DisposeAsync();
+    }
+
+    [Test]
+    public async Task The_client_renders_pushed_rows()
+    {
+        using var client = _crystal!.CreateClient();
+        await using var template = OpenTemplate();
+        using var output = new MemoryStream();
+
+        await client.ExportAsync(template, new ReportRequestV2 { ExportAs = ExportTypes.PDF },
+            new ReportTables().Add("EMPLOYEE", TableData.From(Employees)), output);
+
+        Assert.That(TextOf(output), Does.Contain("Rendered"));
+    }
+
+    // Applications under test may still call the v1 API, at BaseAddress.
+    [Test]
+    public async Task The_v1_api_renders_pushed_rows()
+    {
+        var data = new Data();
+        data.AddData("EMPLOYEE", Employees);
+#pragma warning disable CS0618
+        var client = new Report(_crystal!.BaseAddress.ToString(), username: _crystal.Username, password: _crystal.Password);
+#pragma warning restore CS0618
+
+        await using var template = OpenTemplate();
+        await using var stream = await client.GenerateAsync(data, template);
+        using var bytes = new MemoryStream();
+        await stream.CopyToAsync(bytes);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.LastRenderBackend, Is.EqualTo(RenderBackend.RptEngine));
+            Assert.That(TextOf(bytes), Does.Contain("Rendered"));
+        });
+    }
+
+    [Test]
+    public async Task The_api_refuses_a_request_without_the_credentials()
+    {
+        using var http = new HttpClient { BaseAddress = _crystal!.BaseAddress };
+        using var response = await http.PostAsync("/export", new StringContent("{}"));
+
+        Assert.That(response.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Unauthorized));
+    }
+
+    [Test]
+    public async Task Logs_hold_both_containers_output()
+    {
+        var logs = await _crystal!.GetLogsAsync();
+
+        Assert.That(logs, Does.Contain("--- api").And.Contain("IsHealthy = True"));
+    }
+
+    private static readonly Employee[] Employees =
+    [
+        new() { EMPLOYEE_ID = 1, FIRST_NAME = "Testcontainers", LAST_NAME = "Rendered" },
+    ];
+
+    private static FileStream OpenTemplate() =>
+        File.OpenRead(Path.Combine(TestContext.CurrentContext.TestDirectory, "the_dotnet_dataset_report.rpt"));
+
+    private static string TextOf(MemoryStream output)
+    {
+        using var pdf = PdfDocument.Open(output.ToArray());
+        return string.Concat(pdf.GetPages().Select(p => p.Text));
+    }
+
+    private sealed class Employee
+    {
+        public int EMPLOYEE_ID { get; set; }
+        public string FIRST_NAME { get; set; } = "";
+        public string LAST_NAME { get; set; } = "";
+    }
+}
