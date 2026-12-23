@@ -8,8 +8,8 @@ name: Publish to Docker Hub
 # publish a release's images again (a base image was patched, a run failed), run the workflow by
 # hand with its tag. That works for releases from 2.0.18 on.
 #
-# Each image is tagged <version>-ubuntu, which the Majorsilence.CrystalCmd.Testcontainers package
-# of that version runs, and "ubuntu" when the release is the latest.
+# Each image is tagged <version>, which the Majorsilence.CrystalCmd.Testcontainers package of that
+# version runs, and "latest" when the release is the latest.
 #
 # One-time setup:
 #   1. hub.docker.com -> Account settings -> Personal access tokens: a token with Read & Write.
@@ -28,7 +28,7 @@ on:
 permissions:
   contents: read
 
-# One at a time, so two releases cannot race for the "ubuntu" tag.
+# One at a time, so two releases cannot race for the "latest" tag.
 concurrency:
   group: publish-docker
   cancel-in-progress: false
@@ -77,8 +77,8 @@ jobs:
             echo "version=$VERSION"
             for image in api:"$API_IMAGE" worker:"$WORKER_IMAGE"; do
               echo "${image%%:*}_tags<<END"
-              echo "${image#*:}:$VERSION-ubuntu"
-              if [ "$TAG" = "$LATEST" ]; then echo "${image#*:}:ubuntu"; fi
+              echo "${image#*:}:$VERSION"
+              if [ "$TAG" = "$LATEST" ]; then echo "${image#*:}:latest"; fi
               echo "END"
             done
           } | tee -a "$GITHUB_OUTPUT"

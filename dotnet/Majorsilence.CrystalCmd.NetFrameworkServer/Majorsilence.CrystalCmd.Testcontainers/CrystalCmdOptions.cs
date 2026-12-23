@@ -14,11 +14,11 @@ namespace Majorsilence.CrystalCmd.Testcontainers
 
         /// <summary>The API image. It must be newer than 2.0.13, the last release without routing.</summary>
         public string ApiImage { get; set; } =
-            $"majorsilence/crystalcmd_apionly:{Version}-ubuntu";
+            $"majorsilence/crystalcmd_apionly:{Version}";
 
         /// <summary>The Majorsilence.Crystal worker image.</summary>
         public string WorkerImage { get; set; } =
-            $"majorsilence/crystalcmd_rptengine_workeronly:{Version}-ubuntu";
+            $"majorsilence/crystalcmd_rptengine_workeronly:{Version}";
 
         /// <summary>The image of the database that holds the work queue.</summary>
         public string PostgreSqlImage { get; set; } = "postgres:16-alpine";
