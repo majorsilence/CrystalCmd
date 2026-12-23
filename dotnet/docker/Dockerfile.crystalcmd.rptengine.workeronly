@@ -4,6 +4,10 @@
 # Build from the solution folder, which is the context:
 #   docker build -f dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly dotnet/Majorsilence.CrystalCmd.NetFrameworkServer
 #
+# The final image is Ubuntu 24.04 chiseled: no shell, no package manager and no curl, so
+# "docker exec ... sh" does not work and nothing can be installed in it. It builds for
+# linux/amd64 and linux/arm64; --platform picks one other than the host's.
+#
 # Fonts. The engine's PDF writer carries its own fonts and, on Linux, draws Arial, Times
 # New Roman and Courier New in the metric-compatible Liberation Sans, Serif and Mono, and
 # Calibri and Cambria in Carlito and Caladea. Text wraps and paginates where it does with
@@ -16,14 +20,36 @@
 # defaults to en_US.UTF-8; set it to the culture the Crystal host formats in (and leave
 # LC_ALL unset, which would override it).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+# The SDK runs natively and cross-publishes, so --platform needs no emulated compile.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
+ARG TARGETARCH
 WORKDIR /src
 COPY . .
+# The architecture selects the native SkiaSharp, HarfBuzz and SQLite libraries.
 RUN dotnet publish Majorsilence.CrystalCmd.RptEngineWorker/Majorsilence.CrystalCmd.RptEngineWorker.csproj \
-        -c Release -r linux-x64 --self-contained false -o /app
+        -c Release --os linux -a $TARGETARCH --self-contained false -o /app
 
-# aspnet, not runtime: the worker's health and metrics listener is Kestrel.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# SkiaSharp's Linux native library links against fontconfig; without it the first render
+# fails to load libSkiaSharp. The chiseled image has neither it nor apt, so collect it here
+# from the same Ubuntu release, with the libraries it links (all but glibc, which the
+# chiseled image has) and its configuration.
+FROM ubuntu:24.04 AS fontconfig
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libfontconfig1 \
+    && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+    lib="$(dirname "$(ls /usr/lib/*-linux-gnu/libfontconfig.so.1)")"; \
+    mkdir -p "/rootfs$lib" /rootfs/etc /rootfs/usr/share; \
+    cp -L "$lib/libfontconfig.so.1" "/rootfs$lib/"; \
+    ldd "$lib/libfontconfig.so.1" | awk '$2 == "=>" { print $3 }' \
+        | grep -vE '/lib(c|m|dl|pthread)\.so' \
+        | xargs -I{} cp -L {} "/rootfs$lib/"; \
+    cp -a /etc/fonts /rootfs/etc/; \
+    cp -a /usr/share/fontconfig /rootfs/usr/share/
+
+# aspnet, not runtime: the worker's health and metrics listener is Kestrel. "extra" is the
+# chiseled variant with ICU and tzdata, which formatting in the LANG culture needs.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra
 LABEL maintainer="Peter Gill <peter@majorsilence.com>"
 ENV LANG=en_US.UTF-8
 # /healthz/live, /healthz/ready and /healthz on 8080 for the orchestrator's probes, and
@@ -36,13 +62,9 @@ EXPOSE 8080 9464
 # The worker writes only under /tmp (its work files, the engine's unpacked fonts, and here
 # fontconfig's cache), so the root filesystem can be mounted read-only with a tmpfs on /tmp.
 ENV XDG_CACHE_HOME=/tmp/.cache
-# SkiaSharp's Linux native library links against fontconfig; without it the first render
-# fails to load libSkiaSharp.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libfontconfig1 \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=fontconfig /rootfs/ /
 WORKDIR /app
 COPY --from=build /app .
-# USER app is the default from aspnet:8.0 on; the worker writes only under /tmp.
+# The chiseled image's default user already, stated here so it cannot be lost.
 USER $APP_UID
 ENTRYPOINT ["dotnet", "/app/Majorsilence.CrystalCmd.RptEngineWorker.dll"]
