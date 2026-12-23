@@ -181,7 +181,6 @@ namespace Majorsilence.CrystalCmd.Client
         private async Task<Stream> PollGet(string id, HttpClient httpClient,
            System.Threading.CancellationToken cancellationToken)
         {
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(_userAgent);
             int pollTimeoutInSeconds = 600;
             var startTime = DateTime.UtcNow;
             while ((DateTime.UtcNow - startTime).TotalSeconds < pollTimeoutInSeconds)
@@ -189,6 +188,8 @@ namespace Majorsilence.CrystalCmd.Client
                 using (var request = new System.Net.Http.HttpRequestMessage())
                 {
                     request.Method = new System.Net.Http.HttpMethod("GET");
+                    // On the request: the HttpClient is the caller's, and may be in use elsewhere.
+                    request.Headers.UserAgent.ParseAdd(_userAgent);
                     request.Headers.Add("id", id);
                     request.RequestUri = new Uri($"{_baseUrl}/analyzer/poll");
 

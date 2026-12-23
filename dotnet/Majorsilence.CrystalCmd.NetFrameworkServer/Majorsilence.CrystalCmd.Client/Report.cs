@@ -121,9 +121,6 @@ namespace Majorsilence.CrystalCmd.Client
         public async Task<Stream> GenerateAsync(Common.Data reportData, Stream report, HttpClient httpClient,
             System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
-
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
-
             HttpStatusCode uploadResponse;
             string uploadId;
             using (var ms = new MemoryStream())
@@ -155,6 +152,8 @@ namespace Majorsilence.CrystalCmd.Client
                     request.Content = compressedContent;
 #endif
                     request.Method = new System.Net.Http.HttpMethod("POST");
+                    // On the request: the HttpClient is the caller's, and may be in use elsewhere.
+                    request.Headers.UserAgent.ParseAdd(userAgent);
                     request.Headers.Accept.Add(System.Net.Http.Headers.MediaTypeWithQualityHeaderValue.Parse("text/plain; charset=utf-8"));
                     request.RequestUri = new Uri($"{baseUrl}/export/poll");
 
@@ -226,7 +225,6 @@ namespace Majorsilence.CrystalCmd.Client
         private async Task<Stream> PollGet(string id, HttpClient httpClient,
            System.Threading.CancellationToken cancellationToken)
         {
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
             int pollTimeoutInSeconds = 600;
             var startTime = DateTime.UtcNow;
             while ((DateTime.UtcNow - startTime).TotalSeconds < pollTimeoutInSeconds)
@@ -234,6 +232,7 @@ namespace Majorsilence.CrystalCmd.Client
                 using (var request = new System.Net.Http.HttpRequestMessage())
                 {
                     request.Method = new System.Net.Http.HttpMethod("GET");
+                    request.Headers.UserAgent.ParseAdd(userAgent);
                     request.Headers.Add("id", id);
                     request.RequestUri = new Uri($"{baseUrl}/export/poll");
 
