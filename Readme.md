@@ -425,10 +425,16 @@ its reason.
 
 The new worker takes a request only when all of these hold:
 
-- Each subreport is pushed at most one table, and reads at most one.
+- Each subreport is pushed at most one table, and reads at most one. The same table pushed
+  under `Name` and `Name.rpt` is one table. Tables for a subreport the template does not have
+  are not counted: the worker skips them and logs a warning for each.
 - A main report that reads several tables is taken only when the request pushes a table (or
-  an empty table) for each: the worker joins them with the links the template records. A
-  report that reads one table takes a single pushed table as its data, whatever its name.
+  an empty table) for each, by name: the worker joins them with the links the template
+  records. The refusal names the tables that are missing. The Crystal worker fails such a
+  report too, as it then tries to log on to the template's database. A report that reads one
+  table takes a single pushed table as its data, whatever its name.
+- A report joined from several tables has no field left over from a table since taken out of
+  it. The worker would print such a column empty, and Crystal prints it.
 - The report has no cross-tab and no chart, including inside subreports.
 - The export type is `PDF`, `CSV`, `Excel`, `ExcelDataOnly` or `RichText`.
 - The template parses.
@@ -442,6 +448,9 @@ The new worker takes a request only when all of these hold:
 - **Data is pushed only.** The engine never opens the database connection a template
   names. It renders from the tables in the request, and a template given none renders with
   no rows.
+- **Subreport names.** Crystal finds a subreport only by its exact name. This worker also
+  accepts it without regard to case or to `.rpt`. A table pushed under both forms prints
+  once, from the push whose name is exact.
 - **One sort field.** `SortByField` applies its first entry, since the report has one
   primary sort. The worker logs a warning for the rest.
 - **Fonts.** On Linux, Arial, Times New Roman and Courier New are drawn in the

@@ -74,6 +74,34 @@ public class CrystalCmdContainersTests
         });
     }
 
+    // An application with many templates pushes for every subreport any of them might have,
+    // under both of the names a template may give it, some of it empty.
+    [Test]
+    public async Task Tables_for_subreports_the_template_does_not_have_are_ignored()
+    {
+        var data = new Data();
+        data.AddData("EMPLOYEE", Employees);
+        foreach (var subreport in new[] { "Signup", "Signup.rpt" })
+        {
+            data.AddData(subreport, "Keys", Employees);
+            data.AddData(subreport, "Logo", new System.Data.DataTable());
+        }
+
+        Assert.That(await RenderV1(data, "the_dotnet_dataset_report.rpt"), Does.Contain("Rendered"));
+    }
+
+    private async Task<string> RenderV1(Data data, string template)
+    {
+#pragma warning disable CS0618
+        var client = new ReportWithRetry(_crystal!.BaseAddress.ToString(), username: _crystal.Username, password: _crystal.Password);
+#pragma warning restore CS0618
+        await using var file = File.OpenRead(Path.Combine(TestContext.CurrentContext.TestDirectory, template));
+        await using var stream = await client.GenerateAsync(data, file);
+        using var bytes = new MemoryStream();
+        await stream.CopyToAsync(bytes);
+        return TextOf(bytes);
+    }
+
     [Test]
     public async Task The_api_refuses_a_request_without_the_credentials()
     {

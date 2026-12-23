@@ -24,6 +24,10 @@ Originally was designed as toy, a proof of concept, to see if mono and now .net 
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Majorsilence.CrystalCmd.ClientTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\..\Readme.md" Pack="true" PackagePath="\" />	
   </ItemGroup>
 </Project>

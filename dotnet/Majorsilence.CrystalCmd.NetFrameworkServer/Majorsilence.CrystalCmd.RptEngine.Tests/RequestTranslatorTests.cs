@@ -212,6 +212,84 @@ public class RequestTranslatorTests
         Assert.That(table.Columns.Cast<System.Data.DataColumn>().Select(c => c.ColumnName), Is.EqualTo(new[] { "EMPLOYEE_ID", "LAST_NAME" }));
     }
 
+    [Test]
+    public void SeveralTablesForASubreportTheTemplateDoesNotHave_AreSkipped()
+    {
+        var data = new Data();
+        data.SubReportDataTables.Add(SubreportCsv("Signup", "Keys", EmployeeCsv));
+        data.SetEmptyTable("Signup.rpt", "Logo");
+
+        var none = RequestTranslator.Translate(data, Analysis(("EMPLOYEE", ["EMPLOYEE_ID"])));
+        var another = RequestTranslator.Translate(data, WithSubreportTables(("Sub1", "EMPLOYEE", ["EMPLOYEE_ID"])));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(none.Overrides.SubreportData, Is.Empty);
+            Assert.That(none.Warnings, Is.EqualTo(new[]
+            {
+                "SubReportDataTables: no subreport named 'Signup' (the report has none); table 'Keys' is skipped",
+                "SubReportDataTables: no subreport named 'Signup.rpt' (the report has none); table 'Logo' is skipped"
+            }));
+            Assert.That(another.Overrides.SubreportData, Is.Empty, "the only subreport has no such table, so it keeps its own data");
+            Assert.That(another.Warnings, Has.Count.EqualTo(2).And.All.Contains("(the report has Sub1)"));
+        });
+    }
+
+    // Some callers name a subreport by a name the template does not record. The only subreport
+    // there is takes the table when it has one of that name.
+    [Test]
+    public void ATableForAnUnknownSubreport_GoesToTheOnlyOne_WhenItHasThatTable()
+    {
+        var data = new Data();
+        data.SubReportDataTables.Add(SubreportCsv("Staff list", "employee", EmployeeCsv));
+
+        var t = RequestTranslator.Translate(data, WithSubreportTables(("Sub1", "EMPLOYEE", ["EMPLOYEE_ID"])));
+
+        Assert.That(t.Overrides.SubreportData["Sub1"].Rows.Count, Is.EqualTo(2));
+        Assert.That(t.Warnings.Single(), Does.Contain("applied to the report's only subreport, 'Sub1'"));
+    }
+
+    // Callers that do not know which name a template uses push the table under both. Crystal
+    // finds a subreport by its exact name, so that push is the one that prints.
+    [TestCase("Sub1", "Sub1.rpt", "Sub1")]
+    [TestCase("Sub1.rpt", "Sub1", "Sub1")]
+    [TestCase("Sub1.rpt", "Sub1", "Sub1.rpt")]
+    public void ATablePushedUnderBothNames_IsOneTable(string first, string second, string subreport)
+    {
+        const string other = "EMPLOYEE_ID,LAST_NAME,HIRED\nInt32,String,DateTime\n\"3\",\"Other\",\"2020-01-02\"\n";
+        var analysis = WithSubreportTables((subreport, "EMPLOYEE", ["EMPLOYEE_ID"]));
+        var same = new Data();
+        same.SubReportDataTables.Add(SubreportCsv(first, "EMPLOYEE", EmployeeCsv));
+        same.SubReportDataTables.Add(SubreportCsv(second, "Employee", EmployeeCsv));
+        var different = new Data();
+        different.SubReportDataTables.Add(SubreportCsv(first, "EMPLOYEE", first == subreport ? EmployeeCsv : other));
+        different.SubReportDataTables.Add(SubreportCsv(second, "EMPLOYEE", second == subreport ? EmployeeCsv : other));
+
+        var t = RequestTranslator.Translate(same, analysis);
+        var d = RequestTranslator.Translate(different, analysis);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(t.Overrides.SubreportData[subreport].Rows.Count, Is.EqualTo(2));
+            Assert.That(t.Warnings, Is.Empty);
+            Assert.That(d.Overrides.SubreportData[subreport].Rows[0]["LAST_NAME"], Is.EqualTo("Smith"));
+            Assert.That(d.Warnings.Single(), Does.Contain("table 'EMPLOYEE' is pushed 2 times").And.EndsWith($"the last pushed to '{subreport}' is used"));
+        });
+    }
+
+    [Test]
+    public void AnEmptyTablePushedUnderBothNames_IsOneTable()
+    {
+        var data = new Data();
+        data.SetEmptyTable("Sub1", "EMPLOYEE");
+        data.SetEmptyTable("Sub1.rpt", "EMPLOYEE");
+
+        var t = RequestTranslator.Translate(data, WithSubreportTables(("Sub1", "EMPLOYEE", ["EMPLOYEE_ID"])));
+
+        Assert.That(t.Overrides.SubreportData["Sub1"].Rows.Count, Is.EqualTo(0));
+        Assert.That(t.Warnings, Is.Empty);
+    }
+
     // A subreport renders from one flattened table, as the main report does.
     [Test]
     public void TwoTablesForOneSubreport_AreRefused()
