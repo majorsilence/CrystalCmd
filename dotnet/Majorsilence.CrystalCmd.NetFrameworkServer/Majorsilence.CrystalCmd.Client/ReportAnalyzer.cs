@@ -72,7 +72,7 @@ namespace Majorsilence.CrystalCmd.Client
 
         public async Task<Common.FullReportAnalysisResponse> Analyze(CancellationToken cancellationToken, bool enablePolling)
         {
-            var dto = await ServerRequest<object, Common.FullReportAnalysisResponse>(null, "/analyzer", _report, cancellationToken, false);
+            var dto = await ServerRequest<object, Common.FullReportAnalysisResponse>(null, "/analyzer", _report, cancellationToken, enablePolling);
             return dto;
         }
 
@@ -103,11 +103,12 @@ namespace Majorsilence.CrystalCmd.Client
                 form.Add(new StringContent(json, System.Text.Encoding.UTF8, "application/json"), typeof(T).Name);
                 form.Add(new StreamContent(report), "reporttemplate", "report.rpt");
 
+                // The endpoint itself answers with the analysis; its /poll answers with the id to poll for.
                 var request = new HttpRequestMessage()
                 {
                     Content = form,
                     Method = HttpMethod.Post,
-                    RequestUri = new Uri(_baseUrl + endPoint)
+                    RequestUri = new Uri(_baseUrl + endPoint + (enablePolling ? "/poll" : ""))
                 };
 
                 if (!string.IsNullOrWhiteSpace(_bearerToken))
