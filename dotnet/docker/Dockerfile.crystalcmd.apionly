@@ -6,7 +6,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libarchive-tools \
     && rm -rf /var/lib/apt/lists/*
-ARG A_CRYSTALCMD_VERSION="2.0.17"
+ARG A_CRYSTALCMD_VERSION="2.0.18"
 RUN mkdir -p /CrystalCMD/Majorsilence.CrystalCmd.Server \
     && curl -fSL --retry 3 -o /tmp/server.zip "https://github.com/majorsilence/CrystalCmd/releases/download/v$A_CRYSTALCMD_VERSION/Majorsilence.CrystalCmd.Server$A_CRYSTALCMD_VERSION.zip" \
     && bsdtar -xf /tmp/server.zip -C /CrystalCMD/Majorsilence.CrystalCmd.Server
@@ -20,7 +20,7 @@ EXPOSE 5001
 LABEL maintainer="Peter Gill <peter@majorsilence.com>"
 ADD VERSION_CRYSTALCMD .
 
-ARG A_CRYSTALCMD_VERSION="2.0.17"
+ARG A_CRYSTALCMD_VERSION="2.0.18"
 ENV CRYSTALCMD_VERSION=$A_CRYSTALCMD_VERSION
 
 COPY --from=download /CrystalCMD /CrystalCMD
