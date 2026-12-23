@@ -34,7 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  API_IMAGE: majorsilence/dotnet_framework_wine_crystalcmd_apionly
+  API_IMAGE: majorsilence/crystalcmd_apionly
   WORKER_IMAGE: majorsilence/crystalcmd_rptengine_workeronly
   SOLUTION: dotnet/Majorsilence.CrystalCmd.NetFrameworkServer
   TAG: ${{ github.event.release.tag_name || inputs.tag }}

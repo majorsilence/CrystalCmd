@@ -13,7 +13,7 @@ public class CrystalCmdOptionsTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(options.ApiImage, Is.EqualTo($"majorsilence/dotnet_framework_wine_crystalcmd_apionly:{version}-ubuntu"));
+            Assert.That(options.ApiImage, Is.EqualTo($"majorsilence/crystalcmd_apionly:{version}-ubuntu"));
             Assert.That(options.WorkerImage, Is.EqualTo($"majorsilence/crystalcmd_rptengine_workeronly:{version}-ubuntu"));
         });
     }

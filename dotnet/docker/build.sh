@@ -112,5 +112,7 @@ build_and_tag_image "Dockerfile.crystalcmd.workeronly.ubuntu" "majorsilence/dotn
 
 # The Majorsilence.CrystalCmd.Testcontainers package runs these two by its own version, as
 # <release>-ubuntu, so they carry that tag as well.
-build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/dotnet_framework_wine_crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH" "$crystal_cmd_version"
+build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH" "$crystal_cmd_version"
+# The name the API image had before, for deployments that still pull it.
+build_and_tag_image "Dockerfile.crystalcmd.apionly" "majorsilence/dotnet_framework_wine_crystalcmd_apionly" "ubuntu" "$crystal_cmd_version-3" "A_CRYSTALCMD_VERSION=$crystal_cmd_version" "." "$MULTI_ARCH"
 build_and_tag_image "Dockerfile.crystalcmd.rptengine.workeronly" "majorsilence/crystalcmd_rptengine_workeronly" "ubuntu" "$crystal_cmd_version-3" "" "$rptengine_source" "$MULTI_ARCH" "$crystal_cmd_version"

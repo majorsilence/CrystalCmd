@@ -14,7 +14,7 @@ namespace Majorsilence.CrystalCmd.Testcontainers
 
         /// <summary>The API image. It must be newer than 2.0.13, the last release without routing.</summary>
         public string ApiImage { get; set; } =
-            $"majorsilence/dotnet_framework_wine_crystalcmd_apionly:{Version}-ubuntu";
+            $"majorsilence/crystalcmd_apionly:{Version}-ubuntu";
 
         /// <summary>The Majorsilence.Crystal worker image.</summary>
         public string WorkerImage { get; set; } =
