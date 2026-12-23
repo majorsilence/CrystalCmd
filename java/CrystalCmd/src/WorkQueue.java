@@ -200,6 +200,19 @@ public class WorkQueue {
 
     public GetResult get(String id) throws SQLException {
         try (Connection con = open()) {
+            // The item first, then its report. The worker writes the report and marks the item
+            // Completed in one transaction, so an item read as Completed has its report committed
+            // by the time the report is read. In the other order a commit between the two reads
+            // gave Completed with no report.
+            WorkItemStatus status = WorkItemStatus.Unknown;
+            try (PreparedStatement ps = con.prepareStatement(sql.dequeueByIdSql)) {
+                ps.setString(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        status = WorkItemStatus.fromCode(rs.getInt("status"));
+                    }
+                }
+            }
             try (PreparedStatement ps = con.prepareStatement(sql.getSql)) {
                 ps.setString(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -216,16 +229,8 @@ public class WorkQueue {
                     }
                 }
             }
-            try (PreparedStatement ps = con.prepareStatement(sql.dequeueByIdSql)) {
-                ps.setString(1, id);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        return new GetResult(null, WorkItemStatus.fromCode(rs.getInt("status")));
-                    }
-                }
-            }
+            return new GetResult(null, status);
         }
-        return new GetResult(null, WorkItemStatus.Unknown);
     }
 
     public void garbageCollection() throws SQLException {
