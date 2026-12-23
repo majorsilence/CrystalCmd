@@ -72,7 +72,7 @@ namespace Majorsilence.CrystalCmd.Client
 
         public async Task<Common.FullReportAnalysisResponse> Analyze(CancellationToken cancellationToken, bool enablePolling)
         {
-            var dto = await ServerRequest<object, Common.FullReportAnalysisResponse>(null, "/analyzer", _report, cancellationToken, false);
+            var dto = await ServerRequest<object, Common.FullReportAnalysisResponse>(null, "/analyzer", _report, cancellationToken, enablePolling);
             return dto;
         }
 
@@ -103,11 +103,12 @@ namespace Majorsilence.CrystalCmd.Client
                 form.Add(new StringContent(json, System.Text.Encoding.UTF8, "application/json"), typeof(T).Name);
                 form.Add(new StreamContent(report), "reporttemplate", "report.rpt");
 
+                // The endpoint itself answers with the analysis; its /poll answers with the id to poll for.
                 var request = new HttpRequestMessage()
                 {
                     Content = form,
                     Method = HttpMethod.Post,
-                    RequestUri = new Uri(_baseUrl + endPoint)
+                    RequestUri = new Uri(_baseUrl + endPoint + (enablePolling ? "/poll" : ""))
                 };
 
                 if (!string.IsNullOrWhiteSpace(_bearerToken))
@@ -181,7 +182,6 @@ namespace Majorsilence.CrystalCmd.Client
         private async Task<Stream> PollGet(string id, HttpClient httpClient,
            System.Threading.CancellationToken cancellationToken)
         {
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(_userAgent);
             int pollTimeoutInSeconds = 600;
             var startTime = DateTime.UtcNow;
             while ((DateTime.UtcNow - startTime).TotalSeconds < pollTimeoutInSeconds)
@@ -189,6 +189,8 @@ namespace Majorsilence.CrystalCmd.Client
                 using (var request = new System.Net.Http.HttpRequestMessage())
                 {
                     request.Method = new System.Net.Http.HttpMethod("GET");
+                    // On the request: the HttpClient is the caller's, and may be in use elsewhere.
+                    request.Headers.UserAgent.ParseAdd(_userAgent);
                     request.Headers.Add("id", id);
                     request.RequestUri = new Uri($"{_baseUrl}/analyzer/poll");
 
