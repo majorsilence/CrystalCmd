@@ -36,17 +36,13 @@ public class AnalyzerHandler implements HttpHandler {
         WorkQueue queue = WorkQueue.createDefault(CHANNEL);
         queue.enqueue(QueueItem.create(input.id, input.template, null));
 
-        for (int i = 0; i < 60; i++) {
-            WorkQueue.GetResult result = queue.get(input.id);
-            if (result.status == WorkItemStatus.Processing || result.status == WorkItemStatus.Pending) {
-                Thread.sleep(500);
-                continue;
-            }
-            if (result.status == WorkItemStatus.Completed && result.report != null) {
-                HttpUtil.send(exchange, 200, "application/json", result.report.FileContent);
-                return;
-            }
-            HttpUtil.sendStatus(exchange, 500);
+        WorkQueue.GetResult result = SynchronousWait.forResult(queue, input.id);
+        if (SynchronousWait.isUnfinished(result.status)) {
+            HttpUtil.sendText(exchange, 504, SynchronousWait.timeoutMessage("The analysis", "/analyzer/poll"));
+            return;
+        }
+        if (result.status == WorkItemStatus.Completed && result.report != null) {
+            HttpUtil.send(exchange, 200, "application/json", result.report.FileContent);
             return;
         }
         HttpUtil.sendStatus(exchange, 500);
