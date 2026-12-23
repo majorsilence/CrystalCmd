@@ -1,0 +1,146 @@
+name: Publish to Docker Hub
+
+# Publishes a release's container images that need no Wine: the API and the Majorsilence.Crystal
+# worker, for amd64 and arm64. The Wine images are published by hand, with dotnet/docker/build.sh.
+#
+# Trigger: only when a human clicks "Publish release" on a GitHub Release, as publish-nuget.yml.
+# The API image is built from the release's zip, which cannot be downloaded before that. To
+# publish a release's images again (a base image was patched, a run failed), run the workflow by
+# hand with its tag. That works for releases from 2.0.18 on.
+#
+# Each image is tagged <version>-ubuntu, which the Majorsilence.CrystalCmd.Testcontainers package
+# of that version runs, and "ubuntu" when the release is the latest.
+#
+# One-time setup:
+#   1. hub.docker.com -> Account settings -> Personal access tokens: a token with Read & Write.
+#   2. In this repository, Settings -> Secrets and variables -> Actions: the secret
+#      DOCKERHUB_TOKEN with that token, and the variable DOCKERHUB_USERNAME with the account's name.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag of a published release, such as v2.0.18
+        required: true
+
+permissions:
+  contents: read
+
+# One at a time, so two releases cannot race for the "ubuntu" tag.
+concurrency:
+  group: publish-docker
+  cancel-in-progress: false
+
+env:
+  API_IMAGE: majorsilence/dotnet_framework_wine_crystalcmd_apionly
+  WORKER_IMAGE: majorsilence/crystalcmd_rptengine_workeronly
+  SOLUTION: dotnet/Majorsilence.CrystalCmd.NetFrameworkServer
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      # Before the builds, not after them.
+      - name: Check the Docker Hub credentials are set
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::error::Set the variable DOCKERHUB_USERNAME and the secret DOCKERHUB_TOKEN (see the top of publish-docker.yml)"
+            exit 1
+          fi
+
+      # The release's own source: the worker is built from it.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Read the version and choose the tags
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          SOURCE=$(sed -n 's:.*<Version>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*</Version>.*:\1:p' "$SOLUTION/Directory.Build.props" | head -n1)
+          if [ "$VERSION" != "$SOURCE" ]; then
+            echo "::error::Tag $TAG does not match <Version>$SOURCE</Version>"
+            exit 1
+          fi
+          LATEST=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          {
+            echo "version=$VERSION"
+            for image in api:"$API_IMAGE" worker:"$WORKER_IMAGE"; do
+              echo "${image%%:*}_tags<<END"
+              echo "${image#*:}:$VERSION-ubuntu"
+              if [ "$TAG" = "$LATEST" ]; then echo "${image#*:}:ubuntu"; fi
+              echo "END"
+            done
+          } | tee -a "$GITHUB_OUTPUT"
+          # The API image carries this file, which may still name the release before.
+          printf '%s' "$VERSION" > dotnet/docker/VERSION_CRYSTALCMD
+
+      # Emulation, for the one step of the worker image that runs apt on arm64.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Built for this machine first and tested, so nothing broken is pushed.
+      - name: Build the API image to test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: dotnet/docker
+          file: dotnet/docker/Dockerfile.crystalcmd.apionly
+          build-args: A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+          load: true
+          tags: crystalcmd-api-only:test
+      - name: Build the worker image to test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.SOLUTION }}
+          file: dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly
+          load: true
+          tags: crystalcmd-rptengine-worker:test
+
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5.2.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Render reports with the two images
+        env:
+          CRYSTALCMD_REQUIRE_CONTAINERS: "true"
+          CRYSTALCMD_TEST_API_IMAGE: crystalcmd-api-only:test
+          CRYSTALCMD_TEST_WORKER_IMAGE: crystalcmd-rptengine-worker:test
+        run: dotnet test "$SOLUTION/Majorsilence.CrystalCmd.Testcontainers.Tests/Majorsilence.CrystalCmd.Testcontainers.Tests.csproj" --configuration Release
+
+      # The amd64 half comes from the build cache; arm64 is built here.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: dotnet/docker
+          file: dotnet/docker/Dockerfile.crystalcmd.apionly
+          build-args: A_CRYSTALCMD_VERSION=${{ steps.version.outputs.version }}
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          sbom: true
+          push: true
+          tags: ${{ steps.version.outputs.api_tags }}
+      - name: Push the worker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ env.SOLUTION }}
+          file: dotnet/docker/Dockerfile.crystalcmd.rptengine.workeronly
+          platforms: linux/amd64,linux/arm64
+          provenance: true
+          sbom: true
+          push: true
+          tags: ${{ steps.version.outputs.worker_tags }}

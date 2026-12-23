@@ -42,10 +42,13 @@ must equal it. A tag that does not match fails the release before anything is bu
    [Publish to nuget.org](.github/workflows/publish-nuget.yml) workflow then pushes the
    release's packages to nuget.org with Trusted Publishing, so no API key is stored in the
    repository. It refuses any package whose version is not the release's.
-5. Set the version in `dotnet/docker/VERSION_CRYSTALCMD` and the `A_CRYSTALCMD_VERSION` defaults
-   beside it, and run `dotnet/docker/build.sh` to publish the images. The
+   The [Publish to Docker Hub](.github/workflows/publish-docker.yml) workflow tests and pushes
+   the API and Majorsilence.Crystal worker images at the same time. The
    `Majorsilence.CrystalCmd.Testcontainers` package runs the images of its own version, so it
-   does not work until they are published.
+   does not work until that finishes.
+5. Set the version in `dotnet/docker/VERSION_CRYSTALCMD` and the `A_CRYSTALCMD_VERSION` defaults
+   beside it, which local, compose and `build.sh` builds use. The Wine images are published by
+   hand, with `dotnet/docker/build.sh`.
 
 # Git history rewrite (June 2026)
 
