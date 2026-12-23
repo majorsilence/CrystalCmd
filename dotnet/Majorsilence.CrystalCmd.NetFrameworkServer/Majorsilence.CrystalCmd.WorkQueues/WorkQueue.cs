@@ -520,8 +520,12 @@ namespace Majorsilence.CrystalCmd.WorkQueues
             {
                 await con.OpenAsync();
 
-                var generatedReportsPoco = await Query<GeneratedReportPoco>(con, _sqlDefs.GetSql, param: new { p_id = id });
+                // The item first, then its report. The worker writes the report and marks the
+                // item Completed in one transaction, so an item read as Completed has its report
+                // committed by the time the report is read. In the other order a commit between
+                // the two reads gave Completed with no report.
                 var workQueuePoco = await Query<WorkQueuePoco>(con, _sqlDefs.DequeueByIdSql, param: new { p_id = id, p_now = DateTime.UtcNow });
+                var generatedReportsPoco = await Query<GeneratedReportPoco>(con, _sqlDefs.GetSql, param: new { p_id = id });
 
                 if (generatedReportsPoco != null)
                 {

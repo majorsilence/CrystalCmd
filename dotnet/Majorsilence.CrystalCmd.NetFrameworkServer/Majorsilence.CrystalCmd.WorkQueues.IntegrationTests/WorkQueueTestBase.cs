@@ -132,6 +132,37 @@ public abstract class WorkQueueTestBase
         Assert.That(finalStatus, Is.EqualTo(WorkItemStatus.Completed));
     }
 
+    // The worker saves the report and marks the item Completed in one transaction. A poll
+    // that read the report before that commit and the status after it saw Completed with no
+    // report, and the server's poll endpoint threw on it. Each item here is polled while the
+    // worker commits; the first poll that sees it Completed must carry its report.
+    [Test]
+    public async Task Get_SeesTheReport_WhenAPollRacesTheWorkersCommit()
+    {
+        var queue = CreateQueue(Channel);
+        for (int i = 0; i < 50; i++)
+        {
+            var itemId = Guid.NewGuid().ToString();
+            await queue.Enqueue(MakeQueueItem(itemId));
+
+            var poller = Task.Run(async () =>
+            {
+                var observer = CreateQueue(Channel);
+                var deadline = DateTime.UtcNow.AddSeconds(30);
+                while (DateTime.UtcNow < deadline)
+                {
+                    var (report, status, _) = await observer.Get(itemId);
+                    if (status == WorkItemStatus.Completed)
+                        return report;
+                }
+                throw new TimeoutException($"item {i} never completed");
+            });
+            await queue.Dequeue(async workItem => MakeReport(workItem.Id));
+
+            Assert.That(await poller, Is.Not.Null, $"item {i}: Completed with no report");
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Failure / retry
     // -------------------------------------------------------------------------
