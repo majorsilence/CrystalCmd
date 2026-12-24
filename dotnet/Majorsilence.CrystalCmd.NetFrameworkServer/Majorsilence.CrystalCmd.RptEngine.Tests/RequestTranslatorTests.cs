@@ -290,17 +290,39 @@ public class RequestTranslatorTests
         Assert.That(t.Warnings, Is.Empty);
     }
 
-    // A subreport renders from one flattened table, as the main report does.
+    // One table is a subreport's data whatever it is called; several are one per Crystal
+    // table, by name or 1-based index, which the engine joins with the subreport's links.
     [Test]
-    public void TwoTablesForOneSubreport_AreRefused()
+    public void SeveralTablesForOneSubreport_GoToItsTablesByName()
     {
+        var analysis = new ReportAnalysis
+        {
+            Parameters = [], ParametersExtended = new Dictionary<string, string>(), DataTables = [], TableLinks = [], ReportObjects = [],
+            Subreports = [new SubreportAnalysis
+            {
+                SubreportName = "cardslip.rpt", ObjectName = "Subreport2", Parameters = [],
+                DataTables = [new DataTableAnalysis { TableName = "Payment", ColumnNames = ["EMPLOYEE_ID"] },
+                              new DataTableAnalysis { TableName = "Wording", ColumnNames = ["Lang", "Thanks"] }]
+            }]
+        };
         var data = new Data();
-        data.SubReportDataTables.Add(SubreportCsv("Sub1", "EMPLOYEE", EmployeeCsv));
-        data.SetEmptyTable("Sub1.rpt", "OTHER");
+        data.SubReportDataTables.Add(SubreportCsv("CardSlip", "payment", EmployeeCsv));
+        data.SubReportDataTables.Add(SubreportCsv("cardslip.rpt", "1", EmployeeCsv));
+        data.SubReportDataTables.Add(SubreportCsv("cardslip", "Spare", EmployeeCsv));
+        data.SetEmptyTable("Subreport2", "Wording");
 
-        var ex = Assert.Throws<NotServiceableException>(() =>
-            RequestTranslator.Translate(data, WithSubreportTables(("Sub1", "EMPLOYEE", ["EMPLOYEE_ID"]))));
-        Assert.That(ex!.Message, Does.Contain("Sub1"));
+        var t = RequestTranslator.Translate(data, analysis);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(t.Overrides.SubreportData, Is.Empty);
+            var tables = t.Overrides.SubreportTableData["cardslip.rpt"];
+            Assert.That(tables.Keys, Is.EquivalentTo(new[] { "Payment", "Wording" }));
+            Assert.That(tables["Payment"].Rows.Count, Is.EqualTo(2));
+            Assert.That(tables["Wording"].Rows.Count, Is.EqualTo(0));
+            Assert.That(tables["Wording"].Columns.Contains("Thanks"), Is.True);
+            Assert.That(t.Warnings, Is.EqualTo(new[] { "SubReportDataTables (cardslip.rpt): the subreport has no table named 'Spare' (it has Payment, Wording); it is not used" }));
+        });
     }
 
     [Test]

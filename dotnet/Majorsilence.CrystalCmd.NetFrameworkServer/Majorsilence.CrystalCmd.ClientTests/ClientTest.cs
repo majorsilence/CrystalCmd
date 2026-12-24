@@ -388,19 +388,18 @@ namespace Majorsilence.CrystalCmd.ClientTests
             withSubreportData.AddData("the_dotnet_dataset_report.rpt", "Employee", GetTable());
             await CreatePdfFromReport("thereport_with_subreport_with_dotnet_dataset.rpt", "auto_subreport_report.pdf", withSubreportData);
 
-            var crowded = new Data { Backend = RenderBackend.Auto };
-            crowded.AddData("the_dotnet_dataset_report.rpt", "Employee", GetTable());
-            crowded.AddData("the_dotnet_dataset_report.rpt", "Extra", GetTable());
-            await CreatePdfFromReport("thereport_with_subreport_with_dotnet_dataset.rpt", "auto_crowded_subreport.pdf", crowded);
+            var asWord = new Data { Backend = RenderBackend.Auto, ExportAs = ExportTypes.WordDoc };
+            asWord.AddData("the_dotnet_dataset_report.rpt", "Employee", GetTable());
+            await CreatePdfFromReport("thereport_with_subreport_with_dotnet_dataset.rpt", "auto_subreport_report.doc", asWord);
 
             string log = UnitTestSetup.GetProcessDiagnostics();
             Assert.Multiple(() =>
             {
                 Assert.That(new FileInfo("auto_dataset_report.pdf").Length, Is.GreaterThan(0));
                 Assert.That(new FileInfo("auto_subreport_report.pdf").Length, Is.GreaterThan(0));
-                Assert.That(new FileInfo("auto_crowded_subreport.pdf").Length, Is.GreaterThan(0));
+                Assert.That(new FileInfo("auto_subreport_report.doc").Length, Is.GreaterThan(0));
                 Assert.That(Occurrences(log, ByTheRule) - before, Is.EqualTo(2));
-                Assert.That(log, Does.Contain("Crystal, because the request pushes 2 tables to subreport"));
+                Assert.That(log, Does.Contain("Crystal, because export type WordDoc has no equivalent"));
             });
         }
 

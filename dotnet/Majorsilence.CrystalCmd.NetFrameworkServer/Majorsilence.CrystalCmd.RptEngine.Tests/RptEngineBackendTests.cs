@@ -109,6 +109,57 @@ public class RptEngineBackendTests
         Assert.That(printed, Does.Not.Contain("ZZZ-NOT-FOR-THIS-ONE"));
     }
 
+    private static DataTable Rows(string columns, params object[][] rows)
+    {
+        var dt = new DataTable();
+        foreach (var c in columns.Split(','))
+            dt.Columns.Add(c, c is "Amount" or "TaxAmount" ? typeof(decimal) : c is "Id" or "PaymentId" ? typeof(int) : typeof(string));
+        foreach (var r in rows) dt.Rows.Add(r);
+        return dt;
+    }
+
+    // A receipt on two unlinked tables, whose footer has the taxes, a card slip on three
+    // linked tables and a duplicate on the receipt's own two.
+    private static Data ReceiptRequest(bool cardRows, bool duplicate)
+    {
+        var company = Rows("CompanyName,Phone", ["Acme", "555-0100"]);
+        var lines = Rows("Item,Amount", ["Rink", 12.5m], ["Skates", 7.25m]);
+        var data = new Data();
+        data.AddData("Company", company);
+        data.AddData("ReceiptLines", lines);
+        // Under both names a template may use, as callers that serve many templates push.
+        foreach (string taxes in new[] { "Taxes", "Taxes.rpt" })
+            data.AddData(taxes, "ReceiptTaxes", Rows("TaxName,TaxAmount", ["HST", 2.57m]));
+        data.AddData("cardslip.rpt", "CardPayment", cardRows ? Rows("Id,CardType", [1, "VISA"], [2, "UNCOPIED"]) : Rows("Id,CardType"));
+        data.AddData("cardslip.rpt", "SlipText", cardRows ? Rows("Lang,Thanks", ["en", "Thanks"], ["fr", "Merci"]) : Rows("Lang,Thanks"));
+        data.AddData("cardslip.rpt", "SlipCopy", cardRows ? Rows("PaymentId,Lang,CopyFor", [1, "en", "Merchant"], [1, "fr", "Client"]) : Rows("PaymentId,Lang,CopyFor"));
+        data.AddData("membership.rpt", "Members", Rows("Name", ["ZZZ-NOT-IN-THIS-TEMPLATE"]));
+        if (duplicate)
+        {
+            data.AddData("duplicate.rpt", "Company", company);
+            data.AddData("duplicate.rpt", "ReceiptLines", lines);
+        }
+        return data;
+    }
+
+    // What Crystal prints from the same tables: each main table's rows with the other's, the
+    // card slip's joined by its links, and a heading alone where there are no rows.
+    [TestCase(true, true)]
+    [TestCase(false, true)]
+    [TestCase(false, false)]
+    public void Export_AReceiptWhoseSubreportsReadSeveralTables_PrintsThemJoined(bool cardRows, bool duplicate)
+    {
+        var expected = new List<string> { "RECEIPT-HEADING", "Acme", "Rink", "12.50", "Acme", "Skates", "7.25", "HST", "2.57", "CARD-HEADING", "DUPLICATE-HEADING" };
+        if (cardRows) expected.AddRange(["VISA", "Merchant", "Thanks", "VISA", "Client", "Merci"]);
+        if (duplicate) expected.AddRange(["Acme", "Rink", "12.50", "Acme", "Skates", "7.25"]);
+
+        var log = new Warnings();
+        var printed = Printed("several_tables_with_subreports.rpt", ReceiptRequest(cardRows, duplicate), log);
+
+        Assert.That(printed, Is.EquivalentTo(expected));
+        Assert.That(log.Single(), Does.Contain("no subreport named 'membership.rpt'"));
+    }
+
     private sealed class Warnings : List<string>, ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;

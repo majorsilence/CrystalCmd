@@ -90,6 +90,23 @@ public class CrystalCmdContainersTests
         Assert.That(await RenderV1(data, "the_dotnet_dataset_report.rpt"), Does.Contain("Rendered"));
     }
 
+    // A receipt on two unlinked tables, with a card slip on three linked ones and a duplicate
+    // the request pushes nothing for.
+    [Test]
+    public async Task A_subreport_on_several_tables_prints_them_joined()
+    {
+        var data = new Data();
+        data.AddData("Company", new[] { new { CompanyName = "Acme", Phone = "555-0100" } });
+        data.AddData("ReceiptLines", new[] { new { Item = "Rink", Amount = 12.5m } });
+        data.AddData("Taxes", "ReceiptTaxes", new[] { new { TaxName = "HST", TaxAmount = 1.63m } });
+        data.AddData("cardslip.rpt", "CardPayment", new[] { new { Id = 1, CardType = "VISA" } });
+        data.AddData("cardslip.rpt", "SlipText", new[] { new { Lang = "en", Thanks = "Thanks" }, new { Lang = "fr", Thanks = "Merci" } });
+        data.AddData("cardslip.rpt", "SlipCopy", new[] { new { PaymentId = 1, Lang = "fr", CopyFor = "Client" } });
+
+        Assert.That(await RenderV1(data, "several_tables_with_subreports.rpt"),
+            Does.Contain("Rink").And.Contain("HST").And.Contain("VISA").And.Contain("Merci").And.Not.Contain("Thanks"));
+    }
+
     private async Task<string> RenderV1(Data data, string template)
     {
 #pragma warning disable CS0618

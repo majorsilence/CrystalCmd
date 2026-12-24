@@ -37,10 +37,9 @@ public sealed class TranslatedRequest
 /// Crystal Reports worker's callers rely on: tables by name or 1-based index, matched
 /// case-insensitively; CSV tables in the client's header/type/rows format, or tables pushed
 /// as data (<see cref="PushedTable"/>); an empty table built from the template's own columns;
-/// subreports named as the client names them. One main table is the report's flattened data;
-/// several are one per Crystal table, joined by the engine with the links the template
-/// records. What
-/// the engine cannot take is refused up front with the rule it breaks
+/// subreports named as the client names them. One table is the report's or subreport's
+/// flattened data; several are one per Crystal table, joined by the engine with the links the
+/// template records. What the engine cannot take is refused up front with the rule it breaks
 /// (<see cref="NotServiceableException"/>); what it can take but will not use is a warning.
 /// </summary>
 public static class RequestTranslator
@@ -135,10 +134,9 @@ public static class RequestTranslator
 
     // Tables pushed to subreports, each resolved to the subreport the template names. One the
     // template does not have is skipped with a warning, as the Crystal worker skips it: a
-    // caller serving many templates pushes for every subreport any of them might have. A
-    // subreport renders from one flattened table, so a second table for the same subreport is
-    // refused; the same table pushed twice is not a second one. An empty table gets the
-    // subreport's own columns, as the main report's does.
+    // caller serving many templates pushes for every subreport any of them might have. One
+    // table is the subreport's data whatever it is called, as the main report's is; the same
+    // table pushed twice is one table. An empty table gets the subreport's own columns.
     private static void SubreportTables(Data data, IReadOnlyList<PushedTable> streamed, ReportAnalysis analysis,
         RuntimeOverrides overrides, List<string> warnings)
     {
@@ -160,16 +158,27 @@ public static class RequestTranslator
                 .GroupBy(p => FindTable(p.TableName ?? string.Empty, tables)?.TableName ?? p.TableName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                 .Select(g => OnePush(g.ToList(), g.Key, target, warnings))
                 .ToList();
-            if (distinct.Count > 1)
-                throw new NotServiceableException(
-                    $"The request pushes more than one table to subreport '{target}'; this backend renders a subreport from one flattened table.");
-
-            var push = distinct[0];
-            if (!string.IsNullOrEmpty(push.TableName))
-                CheckTableName(push.TableName, tables, warnings, $"SubReportDataTables ({target})");
-            overrides.SubreportData[target] = push.Load is null
+            DataTable Load(SubreportPush push) => push.Load is null
                 ? EmptyTable(push.TableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
                 : push.Load();
+
+            if (distinct.Count == 1)
+            {
+                if (!string.IsNullOrEmpty(distinct[0].TableName))
+                    CheckTableName(distinct[0].TableName!, tables, warnings, $"SubReportDataTables ({target})");
+                overrides.SubreportData[target] = Load(distinct[0]);
+                continue;
+            }
+
+            // One table per Crystal table; the engine joins them with the subreport's links.
+            var joined = overrides.SubreportTableData[target] = new Dictionary<string, DataTable>(StringComparer.OrdinalIgnoreCase);
+            foreach (var push in distinct)
+            {
+                if (FindTable(push.TableName ?? string.Empty, tables) is { } table)
+                    joined[table.TableName] = Load(push);
+                else
+                    warnings.Add($"SubReportDataTables ({target}): the subreport has no table named '{push.TableName}' (it has {string.Join(", ", tables.Select(t => t.TableName))}); it is not used");
+            }
         }
     }
 
@@ -255,9 +264,11 @@ public static class RequestTranslator
             warnings.Add($"{label}: an entry has no ReportName and is skipped");
             return null;
         }
+        // By the imported file's name first, then by the placed object's.
         static string Bare(string n) => n.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
         var hit = analysis.Subreports.FirstOrDefault(s => string.Equals(s.SubreportName, requested, StringComparison.OrdinalIgnoreCase))
-               ?? analysis.Subreports.FirstOrDefault(s => string.Equals(Bare(s.SubreportName), Bare(requested.Trim()), StringComparison.OrdinalIgnoreCase));
+               ?? analysis.Subreports.FirstOrDefault(s => string.Equals(Bare(s.SubreportName), Bare(requested.Trim()), StringComparison.OrdinalIgnoreCase))
+               ?? analysis.Subreports.FirstOrDefault(s => string.Equals(Bare(s.ObjectName), Bare(requested.Trim()), StringComparison.OrdinalIgnoreCase));
         if (hit is not null) return hit;
         if (analysis.Subreports.Count == 1
             && (tableName is null || analysis.Subreports[0].DataTables.Any(t => string.Equals(t.TableName, tableName, StringComparison.OrdinalIgnoreCase))))
