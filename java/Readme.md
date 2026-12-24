@@ -42,6 +42,7 @@ and the `MANIFEST.MF` `Class-Path`.
 | `CRYSTALCMD_POLL_TOKEN_KEY` | HMAC key binding poll handles to the caller | falls back to JWT key |
 | `CRYSTALCMD_MAX_REQUEST_BODY_BYTES` | request body cap | 104857600 (100 MB) |
 | `CRYSTALCMD_MAX_DECOMPRESSED_BYTES` | gzip decompression cap (zip-bomb guard) | 209715200 (200 MB) |
+| `CRYSTALCMD_SYNCHRONOUS_WAIT_SECONDS` | how long `/export` and `/analyzer` wait for the worker; a result not ready by then is answered with `504` and a message pointing at the poll endpoint | 30 |
 | `CRYSTALCMD_WORKQUEUE_SQLTYPE` | `h2` \| `sqlite` \| `postgresql` \| `sqlserver` | `h2` |
 | `CRYSTALCMD_WORKQUEUE_CONNECTION` | JDBC URL for the work queue | embedded H2 file in temp dir |
 | `CRYSTALCMD_ALLOW_DEFAULT_CREDENTIALS` | permit `user`/`password` (local testing only) | `false` |

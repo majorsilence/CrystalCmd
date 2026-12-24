@@ -7,6 +7,7 @@
  *   CRYSTALCMD_POLL_TOKEN_KEY                   - HMAC key binding poll handles (defaults to JWT key)
  *   CRYSTALCMD_MAX_REQUEST_BODY_BYTES           - request body cap (default 100 MB)
  *   CRYSTALCMD_MAX_DECOMPRESSED_BYTES           - gzip decompression cap (default 200 MB)
+ *   CRYSTALCMD_SYNCHRONOUS_WAIT_SECONDS         - how long /export and /analyzer wait (default 30)
  *   CRYSTALCMD_WORKQUEUE_SQLTYPE                - h2 | sqlite | postgresql | sqlserver (default h2)
  *   CRYSTALCMD_WORKQUEUE_CONNECTION             - JDBC URL for the work queue
  *   CRYSTALCMD_ALLOW_DEFAULT_CREDENTIALS        - "true" permits user/password (local testing only)
@@ -20,6 +21,7 @@ public final class Config {
 
     public static final long DEFAULT_MAX_REQUEST_BODY_BYTES = 104_857_600L;   // 100 MB
     public static final long DEFAULT_MAX_DECOMPRESSED_BYTES = 209_715_200L;   // 200 MB
+    public static final int DEFAULT_SYNCHRONOUS_WAIT_SECONDS = 30;
 
     private Config() {
     }
@@ -96,6 +98,11 @@ public final class Config {
 
     public static long maxDecompressedBytes() {
         return getLong("CRYSTALCMD_MAX_DECOMPRESSED_BYTES", DEFAULT_MAX_DECOMPRESSED_BYTES);
+    }
+
+    /** How long /export and /analyzer wait for the worker before they answer 504. */
+    public static int synchronousWaitSeconds() {
+        return (int) getLong("CRYSTALCMD_SYNCHRONOUS_WAIT_SECONDS", DEFAULT_SYNCHRONOUS_WAIT_SECONDS);
     }
 
     public static String workQueueSqlType() {

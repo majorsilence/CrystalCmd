@@ -38,21 +38,17 @@ public class ExportHandler implements HttpHandler {
         WorkQueue queue = WorkQueue.createDefault(CHANNEL);
         queue.enqueue(QueueItem.create(input.id, input.template, input.reportData));
 
-        for (int i = 0; i < 60; i++) {
-            WorkQueue.GetResult result = queue.get(input.id);
-            if (result.status == WorkItemStatus.Processing || result.status == WorkItemStatus.Pending) {
-                Thread.sleep(500);
-                continue;
-            }
-            if (result.status == WorkItemStatus.Completed && result.report != null) {
-                String mime = "pdf".equals(result.report.Format) ? "application/pdf" : "application/octet-stream";
-                HttpUtil.sendFile(exchange, result.report.FileContent, mime, "report." + result.report.Format);
-                return;
-            }
-            HttpUtil.sendText(exchange, 500, "Report generation failed. Use the export/poll flow for long reports.");
+        WorkQueue.GetResult result = SynchronousWait.forResult(queue, input.id);
+        if (SynchronousWait.isUnfinished(result.status)) {
+            HttpUtil.sendText(exchange, 504, SynchronousWait.timeoutMessage("The report", "/export/poll"));
             return;
         }
-        HttpUtil.sendText(exchange, 500, "Timed out waiting. Use the export/poll POST then GET flow.");
+        if (result.status == WorkItemStatus.Completed && result.report != null) {
+            String mime = "pdf".equals(result.report.Format) ? "application/pdf" : "application/octet-stream";
+            HttpUtil.sendFile(exchange, result.report.FileContent, mime, "report." + result.report.Format);
+            return;
+        }
+        HttpUtil.sendText(exchange, 500, "Report generation failed.");
     }
 
     private void handlePollPost(HttpExchange exchange) throws Exception {
