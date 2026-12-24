@@ -1,6 +1,3 @@
-using Majorsilence.Crystal.Model;
-using Majorsilence.Crystal.Model.Fields;
-using Majorsilence.Crystal.Model.Objects;
 using Majorsilence.CrystalCmd.Common;
 
 namespace Majorsilence.CrystalCmd.Routing.Tests;
@@ -27,11 +24,11 @@ public class RoutingTests
         Assert.That(result.Serviceable, Is.True, result.ToString());
     }
 
-    // A subreport renders from one flattened table. No sample has a subreport that reads two,
-    // so this takes one from majorsilence.crystal's public corpus when it is checked out
+    // An analysis pushes no tables, and is routed as the template alone says. No sample's
+    // subreport alone reads two tables, so this takes one from majorsilence.crystal's public corpus when it is checked out
     // beside this repository.
     [Test]
-    public void Rule_RefusesATemplateWhoseSubreportReadsSeveralTables()
+    public void Rule_RefusesToAnalyzeATemplateWhoseSubreportReadsSeveralTables()
     {
         string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__Top5USAsubCanada.rpt", AppContext.BaseDirectory);
         RequireCorpusFile(path);
@@ -39,21 +36,23 @@ public class RoutingTests
         var result = ServiceableRule.Evaluate(null, File.ReadAllBytes(path));
 
         Assert.That(result.Serviceable, Is.False);
-        Assert.That(result.ToString(), Does.Contain("subreport Subreport1 reads 2 tables"));
+        Assert.That(result.ToString(), Does.Contain("subreport CanadaOrders.rpt reads 2 tables"));
     }
 
     [Test]
     public void Rule_ReadsTheRequestToo_AndNamesEveryReason()
     {
         var data = new Data { ExportAs = ExportTypes.WordDoc };
-        data.SetEmptyTable("the_dotnet_dataset_report", "T");
-        data.SubReportDataTables.Add(Pushed("the_dotnet_dataset_report.rpt", "U"));
+        data.SetEmptyTable("Company");
+        data.SetEmptyTable("ReceiptLines");
+        data.SetEmptyTable("cardslip.rpt", "SlipText");
+        data.SubReportDataTables.Add(Pushed("CardSlip", "1"));
 
-        var result = ServiceableRule.Evaluate(data, Template(WithOneSubreport));
+        var result = ServiceableRule.Evaluate(data, Template(Receipt));
 
         Assert.That(result.Serviceable, Is.False);
         Assert.That(result.Reasons, Has.Count.EqualTo(2));
-        Assert.That(result.ToString(), Does.Contain("2 tables to subreport the_dotnet_dataset_report").And.Contain("WordDoc"));
+        Assert.That(result.ToString(), Does.Contain("subreport cardslip.rpt reads 3 tables and the request pushes 2 of them, without SlipCopy").And.Contain("WordDoc"));
     }
 
     // Its one subreport, the_dotnet_dataset_report.rpt, reads the table EMPLOYEE.
@@ -80,23 +79,9 @@ public class RoutingTests
         Assert.That(result.Serviceable, Is.True, result.ToString());
     }
 
-    // With no template to ask, every subreport named is taken to be there.
-    [Test]
-    public void RequestReasons_WithoutATemplate_CountsEverySubreport()
-    {
-        var data = new Data();
-        data.SubReportDataTables.Add(Pushed("Signup", "Keys"));
-        data.SetEmptyTable("Signup.rpt", "Logo");
-        var reasons = new List<string>();
-
-        ServiceableRule.RequestReasons(data, reasons);
-
-        Assert.That(reasons.Single(), Does.Contain("2 tables to subreport Signup"));
-    }
-
     // Callers that do not know which name a template uses push the table under both.
     [Test]
-    public void Rule_CountsATablePushedUnderBothNamesOnce()
+    public void Rule_TakesATablePushedUnderBothNames()
     {
         var data = new Data();
         data.SubReportDataTables.Add(Pushed("the_dotnet_dataset_report", "EMPLOYEE"));
@@ -128,34 +113,24 @@ public class RoutingTests
         });
     }
 
-    // The page prints Orders' Amount, whose field an old formula keeps under OldTotals.
-    [TestCase(false, new[] { "Orders" }, true)]
-    [TestCase(false, new[] { "Orders", "Extra" }, false)]
-    [TestCase(true, new[] { "Orders", "Customer" }, false)]
-    public void Rule_RefusesToJoinTables_WhenAColumnIsKeptUnderATableTheReportNoLongerHas(bool twoTables, string[] pushed, bool served)
+    // The backend joins a subreport's tables with its own links, as it does the main report's.
+    // One that is pushed nothing prints no rows: a caller leaves out the tables of a subreport
+    // it suppresses, and Crystal does not ask for those either.
+    [TestCase("CardPayment,SlipText,SlipCopy", null)]
+    [TestCase("", null)]
+    [TestCase("CardPayment,SlipCopy", "without SlipText")]
+    [TestCase("Spare", "pushes 0 of them, without CardPayment, SlipText, SlipCopy")]
+    public void Rule_ServesASubreportOnSeveralTables_WithAllOrNoneOfThem(string pushed, string? refusal)
     {
-        static DatabaseField Column(string table, string name) => new() { Name = name, ColumnName = name, TableName = table, DataType = "String" };
-        static FieldObject Printed(string table, string name) => new() { Name = name + "1", FieldName = name, TableName = table };
-        var report = new ReportDefinition
-        {
-            DataSources = [new DataSource { Name = "DS", Tables = [new TableDefinition { Name = "Orders", Alias = "Orders" }] }],
-            Fields = [Column("OldTotals", "Amount"), Column("Orders", "Item")],
-            Sections = [new Section { Type = SectionType.Details, Objects = [Printed("Orders", "Amount"), Printed("Orders", "Item")] }]
-        };
-        if (twoTables)
-        {
-            report.DataSources[0].Tables.Add(new TableDefinition { Name = "Customer", Alias = "Customer" });
-            report.Fields.Add(Column("Customer", "Town"));
-            report.Sections[0].Objects.Add(Printed("Customer", "Town"));
-        }
-        var reasons = new List<string>();
+        var uploaded = new List<(string?, string)> { (null, "Company"), (null, "ReceiptLines") };
+        uploaded.AddRange(pushed.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(t => ((string?)"CARDSLIP", t)));
 
-        ServiceableRule.TemplateReasons(report, reasons, pushed);
+        var result = ServiceableRule.Evaluate(new Data(), Template(Receipt), uploaded);
 
-        if (served)
-            Assert.That(reasons, Is.Empty);
+        if (refusal is null)
+            Assert.That(result.Serviceable, Is.True, result.ToString());
         else
-            Assert.That(reasons.Single(), Does.StartWith("the report has fields of OldTotals, no longer one of its tables"));
+            Assert.That(result.Reasons.Single(), Does.StartWith("subreport cardslip.rpt reads 3 tables").And.Contain(refusal));
     }
 
     // A receipt on two unlinked tables, with subreports on one, two and three tables.
@@ -198,17 +173,6 @@ public class RoutingTests
     }
 
     // A v2 request's tables are uploaded beside the request; the rule counts them too.
-    [Test]
-    public void Rule_CountsUploadedSubreportTables()
-    {
-        var uploaded = new (string?, string)[] { (null, "Orders"), (null, "Customer"), ("the_dotnet_dataset_report.rpt", "A"), ("the_dotnet_dataset_report", "B") };
-
-        var result = ServiceableRule.Evaluate(new Data(), Template(WithOneSubreport), uploaded);
-
-        Assert.That(result.Serviceable, Is.False);
-        Assert.That(result.Reasons.Single(), Does.Contain("2 tables to subreport the_dotnet_dataset_report"));
-    }
-
     // A report from majorsilence.crystal's corpus. Without it the test is skipped, except
     // where CRYSTALCMD_REQUIRE_CORPUS says it must be there (CI fetches it), so that a
     // broken fetch or path cannot silently stop the test from running.

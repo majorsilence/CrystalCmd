@@ -26,6 +26,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\Majorsilence.CrystalCmd.Tests\several_tables_with_subreports.rpt" Link="several_tables_with_subreports.rpt">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="..\Majorsilence.CrystalCmd.Tests\the_dotnet_dataset_report.rpt" Link="the_dotnet_dataset_report.rpt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
