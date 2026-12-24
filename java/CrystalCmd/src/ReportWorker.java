@@ -10,7 +10,8 @@ import java.util.List;
 /**
  * Background worker, the Java counterpart of the C# Console ExportQueue. Polls the work
  * queue on the report and analyzer channels, renders/analyses each claimed item via the
- * Crystal engine, and stores the result back in the queue for the polling endpoints.
+ * Crystal engine, and stores the result back in the queue for the polling endpoints. The
+ * queue's tables have to exist before start(): Program creates them.
  *
  * Each channel has one thread, so nothing an item throws may end it: the Crystal engine can
  * throw an Error as well as an Exception (IllegalAccessError, NoClassDefFoundError,
@@ -41,11 +42,6 @@ public class ReportWorker {
 
     private void runLoop(String channel) {
         WorkQueue queue = WorkQueue.createDefault(channel);
-        try {
-            queue.migrate();
-        } catch (Exception e) {
-            System.out.println("Worker (" + channel + ") migrate failed: " + e.getMessage());
-        }
 
         while (running) {
             final boolean[] processed = {false};

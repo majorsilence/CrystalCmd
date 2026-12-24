@@ -48,7 +48,8 @@ gzip-compressed `StreamedRequest` JSON body and `multipart/form-data` are accept
 **Work queue:** results are stored in a JDBC work queue so the polling flow survives long
 renders. It defaults to an embedded **H2** database (driver ships in `lib/`); SQLite,
 PostgreSQL and SQL Server are also supported but need their JDBC driver jar added to `lib/`
-and the `MANIFEST.MF` `Class-Path`.
+and the `MANIFEST.MF` `Class-Path`. The server creates the queue's tables before it listens. If the
+database cannot be prepared after five attempts, a second apart, it exits with code 1.
 
 **Configuration (environment variables):**
 
