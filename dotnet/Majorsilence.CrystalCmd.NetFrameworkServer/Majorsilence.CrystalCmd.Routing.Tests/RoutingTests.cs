@@ -1,3 +1,5 @@
+using Majorsilence.Crystal.Model;
+using Majorsilence.Crystal.Model.Objects;
 using Majorsilence.CrystalCmd.Common;
 
 namespace Majorsilence.CrystalCmd.Routing.Tests;
@@ -131,6 +133,42 @@ public class RoutingTests
             Assert.That(result.Serviceable, Is.True, result.ToString());
         else
             Assert.That(result.Reasons.Single(), Does.StartWith("subreport cardslip.rpt reads 3 tables").And.Contain(refusal));
+    }
+
+    // The backend skips a table whose subreport has a blank name, so it is not the main report's.
+    [TestCase("")]
+    [TestCase(" ")]
+    public void Rule_DoesNotCountATableWithABlankSubreportName(string blank)
+    {
+        var data = new Data();
+        data.AddData("Company", "X\nString\n\"1\"\n");
+        data.SubReportDataTables.Add(Pushed(blank, "ReceiptLines"));
+        var uploaded = new (string?, string)[] { (null, "Company"), (blank, "ReceiptLines") };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ServiceableRule.Evaluate(data, Template(Receipt)).Reasons,
+                Has.One.StartsWith("the report reads 2 tables and the request pushes 1 of them, without ReceiptLines"));
+            Assert.That(ServiceableRule.Evaluate(new Data(), Template(Receipt), uploaded).Reasons,
+                Has.One.StartsWith("the report reads 2 tables and the request pushes 1 of them, without ReceiptLines"));
+        });
+    }
+
+    // One subreport's placed name is another's file name: the backend goes by the file names first.
+    [TestCase("Subreport2", "Subreport2.rpt")]
+    [TestCase("subreport2.RPT", "Subreport2.rpt")]
+    [TestCase("Subreport1", "Subreport2.rpt")]
+    [TestCase("Orders", "Orders.rpt")]
+    [TestCase("Invoices", null)]
+    public void Rule_FindsASubreportAsTheBackendDoes(string pushedTo, string? expected)
+    {
+        var placed = new List<SubreportObject>
+        {
+            new() { SubreportName = "Subreport2", ReportName = "Orders.rpt", Report = new ReportDefinition() },
+            new() { SubreportName = "Subreport1", ReportName = "Subreport2.rpt", Report = new ReportDefinition() }
+        };
+
+        Assert.That(ServiceableRule.PushedTo(pushedTo, "Customer", placed)?.ReportName, Is.EqualTo(expected));
     }
 
     // A receipt on two unlinked tables, with subreports on one, two and three tables.

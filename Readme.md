@@ -434,8 +434,9 @@ The new worker takes a request only when all of these hold:
   report too, as it then tries to log on to the template's database. A report that reads one
   table takes a single pushed table as its data, whatever its name.
 - The same goes for each subreport the request pushes a table to. A table for a subreport
-  the template does not have is not counted: the worker skips it and logs a warning. The
-  same table pushed under `Name` and `Name.rpt` is one table.
+  the template does not have is not counted: the worker skips it and logs a warning. The one
+  exception is a template with a single subreport that has a table of that name: the table
+  goes to it, with a warning. The same table pushed under `Name` and `Name.rpt` is one table.
 - The report has no cross-tab and no chart, including inside subreports.
 - The export type is `PDF`, `CSV`, `Excel`, `ExcelDataOnly` or `RichText`.
 - The template parses.
