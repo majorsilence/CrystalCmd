@@ -6,7 +6,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl libarchive-tools \
     && rm -rf /var/lib/apt/lists/*
-ARG A_CRYSTALCMD_VERSION="2.0.18"
+ARG A_CRYSTALCMD_VERSION="2.0.19"
 # The release's tag, for one that is not "v" and the version.
 ARG A_CRYSTALCMD_TAG=""
 RUN mkdir -p /CrystalCMD/Majorsilence.CrystalCmd.Server \
@@ -22,7 +22,7 @@ EXPOSE 5001
 LABEL maintainer="Peter Gill <peter@majorsilence.com>"
 ADD VERSION_CRYSTALCMD .
 
-ARG A_CRYSTALCMD_VERSION="2.0.18"
+ARG A_CRYSTALCMD_VERSION="2.0.19"
 ENV CRYSTALCMD_VERSION=$A_CRYSTALCMD_VERSION
 
 COPY --from=download /CrystalCMD /CrystalCMD

@@ -47,8 +47,8 @@ Set `CrystalCmdOptions.ApiImage` and `WorkerImage` to use others, such as a priv
 ```csharp
 new CrystalCmdContainers(new CrystalCmdOptions
 {
-    ApiImage = "registry.example.com/crystalcmd-api:2.0.18",
-    WorkerImage = "registry.example.com/crystalcmd-rptengine-worker:2.0.18",
+    ApiImage = "registry.example.com/crystalcmd-api:2.0.19",
+    WorkerImage = "registry.example.com/crystalcmd-rptengine-worker:2.0.19",
     Culture = "en_CA.UTF-8",
 });
 ```
