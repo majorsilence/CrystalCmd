@@ -21,8 +21,12 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Full-feature exporter, the Java counterpart of the C# Exporter + CrystalDocumentWrapper.
@@ -166,6 +170,17 @@ public class Exporter {
             }
         }
 
+        // Parameters the request leaves out.
+        for (String name : missingParameters(doc, datafile)) {
+            System.out.println("Exporter: MISSING PARAMETER: the report requires parameter \"" + name
+                    + "\" but no value was supplied in the report data; a blank default was substituted.");
+            try {
+                setParameterValue(doc, "", name, null);
+            } catch (Exception ex) {
+                log("blank default for parameter " + name, ex);
+            }
+        }
+
         // Subreport parameters.
         if (datafile.getSubReportParameters() != null) {
             for (SubReportParameters sub : datafile.getSubReportParameters()) {
@@ -254,6 +269,25 @@ public class Exporter {
                 }
             }
         }
+    }
+
+    /** The main report's parameters that have no value and that the request does not name. */
+    private static List<String> missingParameters(ReportClientDocument doc, Data datafile) throws Exception {
+        Set<String> supplied = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        if (datafile.getParameters() != null) {
+            supplied.addAll(datafile.getParameters().keySet());
+        }
+        List<String> missing = new ArrayList<>();
+        for (Object o : doc.getDataDefController().getDataDefinition().getParameterFields()) {
+            com.crystaldecisions.sdk.occa.report.data.IParameterField field =
+                    (com.crystaldecisions.sdk.occa.report.data.IParameterField) o;
+            if (field.getParameterType() == ParameterFieldType.reportParameter
+                    && field.getCurrentValues().isEmpty()
+                    && !supplied.contains(field.getName())) {
+                missing.add(field.getName());
+            }
+        }
+        return missing;
     }
 
     private void applyObjectFormat(ReportClientDocument doc, String name, String which, boolean value) {
