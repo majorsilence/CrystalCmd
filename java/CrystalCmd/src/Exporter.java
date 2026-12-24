@@ -14,6 +14,8 @@ import com.google.gson.JsonElement;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
+import java.text.NumberFormat;
+import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -166,6 +168,7 @@ public class Exporter {
                     setParameterValue(doc, "", item.getKey(), item.getValue());
                 } catch (Exception ex) {
                     log("parameter " + item.getKey(), ex);
+                    replaceUnusableValue(doc, item.getKey());
                 }
             }
         }
@@ -320,6 +323,34 @@ public class Exporter {
         }
     }
 
+    /**
+     * For a main report parameter that was sent a value that cannot be used. The engine does not
+     * render a report with a parameter not set, so it gets a blank default, unless the report was
+     * saved with a value for it, which is then used.
+     */
+    private void replaceUnusableValue(ReportClientDocument doc, String name) {
+        try {
+            for (Object o : doc.getDataDefController().getDataDefinition().getParameterFields()) {
+                com.crystaldecisions.sdk.occa.report.data.IParameterField field =
+                        (com.crystaldecisions.sdk.occa.report.data.IParameterField) o;
+                if (field.getParameterType() != ParameterFieldType.reportParameter
+                        || !field.getName().equalsIgnoreCase(name)) {
+                    continue;
+                }
+                boolean blank = field.getCurrentValues().isEmpty();
+                System.out.println("Exporter: PARAMETER PROBLEM: the value supplied for parameter \"" + name
+                        + "\" could not be applied; " + (blank ? "a blank default was substituted."
+                        : "the report's own value was used instead.") + " Fix the caller to send a usable value.");
+                if (blank) {
+                    setParameterValue(doc, "", name, null);
+                }
+                return;
+            }
+        } catch (Exception ex) {
+            log("blank default for parameter " + name, ex);
+        }
+    }
+
     private void setParameterValue(ReportClientDocument doc, String reportName, String name, JsonElement val)
             throws Exception {
         ParameterFieldController controller = doc.getDataDefController().getParameterFieldController();
@@ -336,26 +367,30 @@ public class Exporter {
             switch (field.getType().toVariantTypeString().toLowerCase()) {
                 case "boolean":
                 case "i1":
-                    String b = isEmpty(s) ? "false" : s;
+                    String b = notBlank(s) ? s : "false";
                     if ("0".equals(b)) {
                         b = "false";
                     } else if ("1".equals(b)) {
                         b = "true";
                     }
+                    b = b.trim();
+                    if (isEmpty(reportName) && !b.equalsIgnoreCase("true") && !b.equalsIgnoreCase("false")) {
+                        throw new IllegalArgumentException("not true or false: " + b);
+                    }
                     controller.setCurrentValue(reportName, name, Boolean.parseBoolean(b));
                     break;
                 case "number":
                 case "decimal":
-                    String n = isEmpty(s) ? "0" : s;
+                    String n = notBlank(s) ? s.trim() : "0";
                     try {
                         controller.setCurrentValue(reportName, name, Integer.parseInt(n));
                     } catch (NumberFormatException e) {
-                        controller.setCurrentValue(reportName, name, Double.parseDouble(n));
+                        controller.setCurrentValue(reportName, name, parseNumber(n));
                     }
                     break;
                 case "date":
                 case "datetime":
-                    Date d = isEmpty(s) ? new Date() : parseIso8601DateTime(s);
+                    Date d = notBlank(s) ? parseDateTime(s.trim()) : DateForms.today();
                     controller.setCurrentValue(reportName, name, d);
                     break;
                 default:
@@ -380,6 +415,29 @@ public class Exporter {
             return s;
         }
         return BigDecimal.valueOf(Double.parseDouble(s)).stripTrailingZeros().toPlainString();
+    }
+
+    // A number, or one with separators as the server's locale writes them, such as 1,234.5. Not
+    // Double.parseDouble, which also takes NaN, Infinity and Java's own forms, such as 5d.
+    private static double parseNumber(String s) {
+        try {
+            return new BigDecimal(s).doubleValue();
+        } catch (NumberFormatException ex) {
+            ParsePosition end = new ParsePosition(0);
+            Number n = NumberFormat.getNumberInstance().parse(s, end);
+            if (n == null || end.getIndex() < s.length() || !Double.isFinite(n.doubleValue())) {
+                throw ex;
+            }
+            return n.doubleValue();
+        }
+    }
+
+    private static Date parseDateTime(String s) {
+        try {
+            return parseIso8601DateTime(s);
+        } catch (DateTimeParseException ignored) {
+            return DateForms.parse(s);
+        }
     }
 
     // The client libraries default to ISO 8601. Accept both offset/zoned forms (e.g.
