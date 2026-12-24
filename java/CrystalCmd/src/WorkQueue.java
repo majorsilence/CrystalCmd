@@ -1,4 +1,6 @@
 import com.google.gson.Gson;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -79,7 +81,7 @@ public class WorkQueue {
         if (payload == null) {
             throw new IllegalArgumentException("payload");
         }
-        String json = GSON.toJson(payload);
+        String json = toJson(payload);
         try (Connection con = open();
              PreparedStatement ps = con.prepareStatement(sql.enqueueSql)) {
             ps.setString(1, payload.Id);
@@ -96,6 +98,25 @@ public class WorkQueue {
             ps.setNull(12, Types.VARCHAR);
             ps.executeUpdate();
         }
+    }
+
+    /**
+     * The payload as JSON. Gson leaves a null out of a map, but a parameter sent as null has a
+     * value, a blank one, and the engine does not render a report with a parameter not set. So
+     * the main report's null parameters are put back.
+     */
+    private static String toJson(QueueItem payload) {
+        JsonObject json = GSON.toJsonTree(payload).getAsJsonObject();
+        if (payload.Data != null && payload.Data.getParameters() != null) {
+            JsonObject parameters = json.getAsJsonObject("Data").getAsJsonObject("Parameters");
+            for (String name : payload.Data.getParameters().keySet()) {
+                if (!parameters.has(name)) {
+                    parameters.add(name, JsonNull.INSTANCE);
+                }
+            }
+        }
+        // Not GSON.toJson, which would leave the nulls out again.
+        return json.toString();
     }
 
     /**
