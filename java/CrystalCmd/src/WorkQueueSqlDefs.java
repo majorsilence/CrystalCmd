@@ -28,8 +28,13 @@ public class WorkQueueSqlDefs {
                 + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         dequeueByIdSql = "SELECT * FROM workqueue WHERE id = ?";
         claimWorkItemSql = "UPDATE workqueue SET status = ? WHERE id = ?";          // params: status, id
+        // Once the retries are used up the item is Failed instead of Pending, so its caller is told
+        // so, and gets a timeprocessedutc, so the cleanup can remove it.
+        // params: errormessage, failedstatus, pendingstatus, timeprocessedutc, id
         updateFailureCountSql = "UPDATE workqueue SET retrycount = retrycount + 1, errormessage = ?, "
-                + "status = ? WHERE id = ?";                                         // params: errormessage, pendingstatus, id
+                + "status = CASE WHEN retrycount + 1 > maxretries THEN ? ELSE ? END, "
+                + "timeprocessedutc = CASE WHEN retrycount + 1 > maxretries THEN ? ELSE timeprocessedutc END "
+                + "WHERE id = ?";
         getSql = "SELECT * FROM generatedreports WHERE id = ?";
         generatedReportInsertSql = "INSERT INTO generatedreports (id, format, generatedutc, filecontent, filename, metadata) "
                 + "VALUES (?, ?, ?, ?, ?, ?)";
