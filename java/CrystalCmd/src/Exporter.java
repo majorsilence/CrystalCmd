@@ -19,7 +19,6 @@ import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.DateTimeParseException;
@@ -442,8 +441,7 @@ public class Exporter {
 
     // The client libraries default to ISO 8601. Accept both offset/zoned forms (e.g.
     // .NET's round-trip "O" format, which includes an offset or trailing "Z") and the
-    // bare local form this server has always accepted, treating an offset-less value
-    // as UTC as before.
+    // bare local form, which has no time zone and prints as it was sent, as on the .NET server.
     private static Date parseIso8601DateTime(String s) {
         try {
             return Date.from(OffsetDateTime.parse(s).toInstant());
@@ -453,7 +451,7 @@ public class Exporter {
 
         DateTimeFormatter f = new DateTimeFormatterBuilder()
                 .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME).toFormatter();
-        return Date.from(LocalDateTime.parse(s, f).toInstant(ZoneOffset.ofHours(0)));
+        return DateForms.serverTime(LocalDateTime.parse(s, f));
     }
 
     private void moveReportObject(ReportClientDocument doc, MoveObjects item) throws Exception {
