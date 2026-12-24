@@ -1,3 +1,5 @@
+import com.google.gson.JsonElement;
+
 import java.util.Map;
 
 /**
@@ -5,7 +7,7 @@ import java.util.Map;
  */
 public class SubReportParameters {
     public String ReportName;
-    public Map<String, Object> Parameters;
+    public Map<String, JsonElement> Parameters;
 
     public String getReportName() {
         return ReportName;
@@ -15,11 +17,11 @@ public class SubReportParameters {
         this.ReportName = reportName;
     }
 
-    public Map<String, Object> getParameters() {
+    public Map<String, JsonElement> getParameters() {
         return Parameters;
     }
 
-    public void setParameters(Map<String, Object> parameters) {
+    public void setParameters(Map<String, JsonElement> parameters) {
         this.Parameters = parameters;
     }
 }

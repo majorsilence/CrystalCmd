@@ -1,3 +1,5 @@
+import com.google.gson.JsonElement;
+
 import java.util.List;
 import java.util.Map;
 
@@ -7,7 +9,8 @@ import java.util.Map;
  */
 public class Data {
 
-    private Map<String, Object> Parameters;
+    // JsonElement keeps a number as it was written; as Object, Gson reads 1 as the double 1.0.
+    private Map<String, JsonElement> Parameters;
     private List<MoveObjects> MoveObjectPosition;
     private Map<String, String> DataTables;
     private List<String> EmptyDataTables;
@@ -24,11 +27,11 @@ public class Data {
     private String TraceId;
     private String RecordSelectionFormula;
 
-    public Map<String, Object> getParameters() {
+    public Map<String, JsonElement> getParameters() {
         return this.Parameters;
     }
 
-    public void setParameters(Map<String, Object> parameters) {
+    public void setParameters(Map<String, JsonElement> parameters) {
         this.Parameters = parameters;
     }
 
