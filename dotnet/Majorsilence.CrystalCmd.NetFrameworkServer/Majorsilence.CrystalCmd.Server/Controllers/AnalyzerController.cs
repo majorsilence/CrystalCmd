@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http;
 
 namespace Majorsilence.CrystalCmd.Server.Controllers
 {
@@ -48,6 +49,10 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             {
                 return StatusCode(500);
             }
+
+            if (jsonBytes == null)
+                return StatusCode(StatusCodes.Status504GatewayTimeout,
+                    SynchronousWait.TimeoutMessage("The analysis", "/analyzer/poll", _configuration));
 
             return File(jsonBytes, "application/json");
         }
@@ -116,6 +121,7 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
                 return StatusCode(452, "Unknown");
         }
 
+        /// <summary>The analysis as JSON, or null when no worker finished it in time.</summary>
         private async Task<byte[]> AnalyzerResultsBytes(byte[] report, string id, RoutingDecision route)
         {
             var queue = WorkQueue.CreateDefault(route.AnalyzerChannel, _configuration);
@@ -127,28 +133,17 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             });
             RenderMetrics.RecordRouted(route.Backend, RenderMetrics.AnalysisKind);
 
-            FullReportAnalysisResponse response = null;
-            for (int i = 0; i < 60; i++)
+            var result = await SynchronousWait.ForResult(queue, id, _configuration);
+            if (SynchronousWait.IsUnfinished(result.Status))
+                return null;
+            if (result.Status != WorkItemStatus.Completed)
             {
-                var result = await queue.Get(id);
-                if (result.Status == WorkItemStatus.Processing || result.Status == WorkItemStatus.Pending)
-                {
-                    await Task.Delay(500); // Wait before polling again
-                    continue;
-                }
-                else if (result.Status == WorkItemStatus.Completed)
-                {
-                    response = JsonConvert.DeserializeObject<FullReportAnalysisResponse>(Encoding.UTF8.GetString(result.Report.FileContent));
-                    break;
-                }
-                else
-                {
-                    throw new Exception(string.IsNullOrWhiteSpace(result.ErrorMessage)
-                        ? "Analyzer failed"
-                        : $"Analyzer failed: {result.ErrorMessage}");
-                }
+                throw new Exception(string.IsNullOrWhiteSpace(result.ErrorMessage)
+                    ? "Analyzer failed"
+                    : $"Analyzer failed: {result.ErrorMessage}");
             }
 
+            var response = JsonConvert.DeserializeObject<FullReportAnalysisResponse>(Encoding.UTF8.GetString(result.Report.FileContent));
             var jsonResponse = JsonConvert.SerializeObject(response);
             return Encoding.UTF8.GetBytes(jsonResponse);
         }

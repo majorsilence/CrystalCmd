@@ -2,6 +2,7 @@ using Majorsilence.CrystalCmd.Routing;
 using Majorsilence.CrystalCmd.WorkQueues;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -57,38 +58,27 @@ namespace Majorsilence.CrystalCmd.Server.Controllers
             RenderMetrics.RecordRouted(route.Backend, RenderMetrics.ExportKind);
 
             // Poll for result
-            byte[] bytes = null;
-            string fileExt = "pdf";
-            string mimeType = "application/octet-stream";
+            byte[] bytes;
+            string fileExt;
+            string mimeType;
             try
             {
-                for (int i = 0; i < 60; i++)
+                var result = await SynchronousWait.ForResult(queue, inputResults.Id, _configuration);
+                if (SynchronousWait.IsUnfinished(result.Status))
                 {
-                    var result = await queue.Get(inputResults.Id);
-                    if (result.Status == WorkItemStatus.Processing || result.Status == WorkItemStatus.Pending)
-                    {
-                        await Task.Delay(500);
-                        continue;
-                    }
-                    else if (result.Status == WorkItemStatus.Completed)
-                    {
-                        bytes = result.Report.FileContent;
-                        fileExt = result.Report.Format;
-                        mimeType = result.Report.Format == "pdf" ? "application/pdf" : "application/octet-stream";
-                        break;
-                    }
-                    else
-                    {
-                        if (result.Status == WorkItemStatus.Failed)
-                        {
-                            return StatusCode(500, string.IsNullOrWhiteSpace(result.ErrorMessage)
-                                ? "Report generation failed."
-                                : $"Report generation failed: {result.ErrorMessage}");
-                        }
-                        return StatusCode(500, "Timed out waiting.  You should use the export/poll POST then GET flow. See https://github.com/majorsilence/CrystalCmd/wiki/Polled-report-generation-(export-poll).");
-                    }
+                    return StatusCode(StatusCodes.Status504GatewayTimeout,
+                        SynchronousWait.TimeoutMessage("The report", "/export/poll", _configuration));
+                }
+                if (result.Status != WorkItemStatus.Completed)
+                {
+                    return StatusCode(500, string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? "Report generation failed."
+                        : $"Report generation failed: {result.ErrorMessage}");
                 }
 
+                bytes = result.Report.FileContent;
+                fileExt = result.Report.Format;
+                mimeType = result.Report.Format == "pdf" ? "application/pdf" : "application/octet-stream";
                 if (bytes == null)
                     return StatusCode(500);
             }

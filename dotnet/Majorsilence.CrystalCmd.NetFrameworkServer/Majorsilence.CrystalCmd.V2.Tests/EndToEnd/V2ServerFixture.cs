@@ -23,7 +23,8 @@ public sealed class V2Server : IAsyncDisposable
 
     private readonly string _root;
     private readonly WebApplicationFactory<Majorsilence.CrystalCmd.Server.Program> _factory;
-    private readonly QueueProcessor _worker;
+    private readonly IConfiguration _workerConfiguration;
+    private readonly List<QueueProcessor> _workers = new();
     private readonly Dictionary<string, string?> _previous = new();
 
     public FileSystemFileStore Store { get; }
@@ -49,12 +50,22 @@ public sealed class V2Server : IAsyncDisposable
         _factory = new WebApplicationFactory<Majorsilence.CrystalCmd.Server.Program>();
         Store = new FileSystemFileStore(storeRoot);
 
-        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddEnvironmentVariables().Build();
-        _worker = new QueueProcessor(NullLogger.Instance, QueueChannels.RptEngineReports,
+        _workerConfiguration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddEnvironmentVariables().Build();
+        StartWorker(QueueChannels.RptEngineReports);
+    }
+
+    /// <summary>
+    /// Starts a worker on one more channel. Only the reports channel has one from the start;
+    /// what is queued on any other stays pending until a worker is started for it.
+    /// </summary>
+    public void StartWorker(string channel)
+    {
+        var worker = new QueueProcessor(NullLogger.Instance, channel,
             new RptEngineExporter(NullLogger.Instance), new RptEngineAnalyzer(),
-            () => WorkQueue.CreateDefault(QueueChannels.RptEngineReports, config),
-            Path.Combine(_root, "worker"), Store);
-        _worker.Start();
+            () => WorkQueue.CreateDefault(channel, _workerConfiguration),
+            Path.Combine(_root, "worker", channel), Store);
+        _workers.Add(worker);
+        worker.Start();
     }
 
     private void Set(string name, string value)
@@ -78,7 +89,7 @@ public sealed class V2Server : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _worker.Stop();
+        foreach (var worker in _workers) worker.Stop();
         await _factory.DisposeAsync();
         Store.Dispose();
         foreach (var (name, value) in _previous) Environment.SetEnvironmentVariable(name, value);

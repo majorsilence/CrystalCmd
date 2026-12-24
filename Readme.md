@@ -149,6 +149,9 @@ all instances in a multi-instance JWT deployment.
 - `Limits:MaxRequestBodyBytes` (default 100 MB) caps a single request body.
 - GZip request bodies are decompressed with a hard cap (200 MB) to prevent decompression
   bombs.
+- `Limits:SynchronousWaitSeconds` (default 30) is how long `/export` and `/analyzer` wait for
+  a worker. A result that is not ready by then is answered with `504` and a message; use
+  `/export/poll` or `/analyzer/poll` for work that takes longer.
 
 ## Java server
 
