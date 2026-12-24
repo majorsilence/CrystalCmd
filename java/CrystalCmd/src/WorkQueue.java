@@ -122,7 +122,8 @@ public class WorkQueue {
     /**
      * Claim a single pending item (committing the claim immediately so no lock is held
      * during rendering), run the producer, then persist the result and mark it completed.
-     * On producer failure the item is reset to Pending with an incremented retry count.
+     * On producer failure the item is reset to Pending with an incremented retry count, or
+     * marked Failed once its retries are used up.
      */
     public void dequeue(ReportProducer producer) throws Exception {
         QueueItem claimed = null;
@@ -211,8 +212,10 @@ public class WorkQueue {
         try (Connection con = open();
              PreparedStatement ps = con.prepareStatement(sql.updateFailureCountSql)) {
             ps.setString(1, errorMessage);
-            ps.setInt(2, WorkItemStatus.Pending.code);
-            ps.setString(3, id);
+            ps.setInt(2, WorkItemStatus.Failed.code);
+            ps.setInt(3, WorkItemStatus.Pending.code);
+            ps.setTimestamp(4, Timestamp.from(Instant.now()));
+            ps.setString(5, id);
             ps.executeUpdate();
         } catch (SQLException ignored) {
             // best-effort failure bookkeeping
