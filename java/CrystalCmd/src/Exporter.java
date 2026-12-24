@@ -9,8 +9,10 @@ import com.crystaldecisions.sdk.occa.report.definition.IObjectFormat;
 import com.crystaldecisions.sdk.occa.report.definition.IReportObject;
 import com.crystaldecisions.sdk.occa.report.exportoptions.ReportExportFormat;
 import com.crystaldecisions.sdk.occa.report.lib.IStrings;
+import com.google.gson.JsonElement;
 
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
@@ -155,7 +157,7 @@ public class Exporter {
 
         // Parameters.
         if (datafile.getParameters() != null) {
-            for (Map.Entry<String, Object> item : datafile.getParameters().entrySet()) {
+            for (Map.Entry<String, JsonElement> item : datafile.getParameters().entrySet()) {
                 try {
                     setParameterValue(doc, "", item.getKey(), item.getValue());
                 } catch (Exception ex) {
@@ -170,7 +172,7 @@ public class Exporter {
                 if (sub.Parameters == null) {
                     continue;
                 }
-                for (Map.Entry<String, Object> p : sub.Parameters.entrySet()) {
+                for (Map.Entry<String, JsonElement> p : sub.Parameters.entrySet()) {
                     try {
                         setParameterValue(doc, sub.ReportName, p.getKey(), p.getValue());
                     } catch (Exception ex) {
@@ -284,7 +286,7 @@ public class Exporter {
         }
     }
 
-    private void setParameterValue(ReportClientDocument doc, String reportName, String name, Object val)
+    private void setParameterValue(ReportClientDocument doc, String reportName, String name, JsonElement val)
             throws Exception {
         ParameterFieldController controller = doc.getDataDefController().getParameterFieldController();
         for (Object o : doc.getDataDefController().getDataDefinition().getParameterFields()) {
@@ -296,7 +298,7 @@ public class Exporter {
             if (!field.getName().equalsIgnoreCase(name)) {
                 continue;
             }
-            String s = val == null ? null : val.toString();
+            String s = parameterText(val);
             switch (field.getType().toVariantTypeString().toLowerCase()) {
                 case "boolean":
                 case "i1":
@@ -328,6 +330,22 @@ public class Exporter {
             }
             return;
         }
+    }
+
+    // The text of a parameter value. A whole number has no decimal point, whether it was sent
+    // as 5 or 5.0, as on the .NET server, and no number is given an exponent.
+    private static String parameterText(JsonElement val) {
+        if (val == null || val.isJsonNull()) {
+            return null;
+        }
+        if (!val.isJsonPrimitive()) {
+            return val.toString();
+        }
+        String s = val.getAsString();
+        if (!val.getAsJsonPrimitive().isNumber() || s.matches("-?[1-9][0-9]*")) {
+            return s;
+        }
+        return BigDecimal.valueOf(Double.parseDouble(s)).stripTrailingZeros().toPlainString();
     }
 
     // The client libraries default to ISO 8601. Accept both offset/zoned forms (e.g.
