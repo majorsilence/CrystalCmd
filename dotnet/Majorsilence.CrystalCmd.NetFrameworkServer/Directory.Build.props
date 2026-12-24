@@ -1,9 +1,9 @@
 <Project>
 
   <PropertyGroup>
-    <AssemblyVersion>2.0.18</AssemblyVersion>
-    <FileVersion>2.0.18</FileVersion>
-    <Version>2.0.18</Version>
+    <AssemblyVersion>2.0.19</AssemblyVersion>
+    <FileVersion>2.0.19</FileVersion>
+    <Version>2.0.19</Version>
     <Authors>Majorsilence</Authors>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
