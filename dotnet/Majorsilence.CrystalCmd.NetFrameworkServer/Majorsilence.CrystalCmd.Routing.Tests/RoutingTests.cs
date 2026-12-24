@@ -291,6 +291,57 @@ public class RoutingTests
         Assert.That(ex.Serviceability.Reasons, Has.Count.EqualTo(1));
     }
 
+    // An analysis pushes no tables and prints nothing, so how many tables the template reads
+    // is no reason to refuse it. Auto still needs the rule, to choose a backend.
+    [Test]
+    public void Router_SendsAnAnalysisToRptEngine_HoweverManyTablesTheTemplateReads()
+    {
+        var template = Template(Receipt);
+        Assert.That(ServiceableRule.Evaluate(null, template).ToString(),
+            Does.Contain("the report reads 2 tables").And.Contain("subreport cardslip.rpt reads 3 tables"));
+
+        var chosen = BackendRouter.Route(null, template, RenderBackend.RptEngine);
+        var auto = BackendRouter.Route(null, template, RenderBackend.Auto);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(chosen.Backend, Is.EqualTo(RenderBackend.RptEngine));
+            Assert.That(chosen.AnalyzerChannel, Is.EqualTo("rptengine-analyzer"));
+            Assert.That(auto.Backend, Is.EqualTo(RenderBackend.Crystal));
+            Assert.That(auto.Reason, Does.Contain("the report reads 2 tables"));
+        });
+    }
+
+    // A chart is refused for how it renders, so it is no reason to refuse an analysis either.
+    // This report from majorsilence.crystal's public corpus has one.
+    [Test]
+    public void Router_SendsAnAnalysisOfAReportWithAChartToRptEngine()
+    {
+        string path = Path.GetFullPath("../../../../../../../majorsilence.crystal/tests/rpt-corpus/benbrahim777__Top5USAsubCanada.rpt", AppContext.BaseDirectory);
+        RequireCorpusFile(path);
+        var template = File.ReadAllBytes(path);
+        Assert.That(ServiceableRule.Evaluate(null, template).ToString(), Does.Contain("has a chart"));
+
+        Assert.That(BackendRouter.Route(null, template, RenderBackend.RptEngine).Backend, Is.EqualTo(RenderBackend.RptEngine));
+    }
+
+    // Only the analysis is let through: rendering the template still needs each table.
+    [Test]
+    public void Router_StillRefusesToRenderATemplateWhoseTablesAreNotPushed()
+    {
+        var ex = Assert.Throws<BackendRefusedException>(() => BackendRouter.Route(new Data(), Template(Receipt), RenderBackend.RptEngine));
+
+        Assert.That(ex!.Message, Does.Contain("the report reads 2 tables and the request pushes 0"));
+    }
+
+    [Test]
+    public void Router_RefusesToAnalyzeWhatItCannotParse()
+    {
+        var ex = Assert.Throws<BackendRefusedException>(() => BackendRouter.Route(null, new byte[] { 1, 2, 3 }, RenderBackend.RptEngine));
+
+        Assert.That(ex!.Message, Does.Contain("could not be parsed"));
+    }
+
     [TestCase(null, RenderBackend.Crystal)]
     [TestCase("", RenderBackend.Crystal)]
     [TestCase("nonsense", RenderBackend.Crystal)]

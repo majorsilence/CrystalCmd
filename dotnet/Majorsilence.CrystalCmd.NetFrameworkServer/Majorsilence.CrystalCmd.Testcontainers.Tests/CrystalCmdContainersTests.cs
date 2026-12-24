@@ -107,6 +107,24 @@ public class CrystalCmdContainersTests
             Does.Contain("Rink").And.Contain("HST").And.Contain("VISA").And.Contain("Merci").And.Not.Contain("Thanks"));
     }
 
+    // An application may ask which tables a template reads before it pushes them.
+    [Test]
+    public async Task A_template_on_several_tables_is_analyzed()
+    {
+        using var http = new HttpClient();
+        await using var template = File.OpenRead(Path.Combine(TestContext.CurrentContext.TestDirectory, "several_tables_with_subreports.rpt"));
+        var analyzer = new ReportAnalyzer(template, http, _crystal!.Username, _crystal.Password, _crystal.BaseAddress.ToString());
+
+        var analysis = await analyzer.FullAnalysis();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(analysis.DataTables.Select(t => t.DataTableName), Is.EquivalentTo(new[] { "Company", "ReceiptLines" }));
+            Assert.That(analysis.SubReports.Single(s => s.SubreportName == "cardslip.rpt").DataTables.Select(t => t.DataTableName),
+                Is.EquivalentTo(new[] { "CardPayment", "SlipText", "SlipCopy" }));
+        });
+    }
+
     private async Task<string> RenderV1(Data data, string template)
     {
 #pragma warning disable CS0618
