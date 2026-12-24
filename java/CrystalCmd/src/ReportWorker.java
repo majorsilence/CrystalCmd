@@ -11,6 +11,10 @@ import java.util.List;
  * Background worker, the Java counterpart of the C# Console ExportQueue. Polls the work
  * queue on the report and analyzer channels, renders/analyses each claimed item via the
  * Crystal engine, and stores the result back in the queue for the polling endpoints.
+ *
+ * Each channel has one thread, so nothing an item throws may end it: the Crystal engine can
+ * throw an Error as well as an Exception (IllegalAccessError, NoClassDefFoundError,
+ * StackOverflowError), and a channel whose thread has ended answers nothing from then on.
  */
 public class ReportWorker {
 
@@ -48,10 +52,13 @@ public class ReportWorker {
             try {
                 queue.dequeue(item -> {
                     processed[0] = true;
-                    return process(item);
+                    return processFailingOnError(item);
                 });
-            } catch (Exception e) {
-                System.out.println("Worker (" + channel + ") error: " + e.getMessage());
+            } catch (Throwable t) {
+                System.out.println("Worker (" + channel + ") error: " + t.getMessage());
+                if (t instanceof Error || t.getCause() instanceof Error) {
+                    t.printStackTrace();
+                }
             }
             if (!processed[0]) {
                 try {
@@ -61,6 +68,18 @@ public class ReportWorker {
                     return;
                 }
             }
+        }
+    }
+
+    /**
+     * Hands an Error on as an Exception, which is what the queue counts as a failed attempt.
+     * An Error that got past the queue would leave the item marked as being processed.
+     */
+    private GeneratedReport processFailingOnError(QueueItem item) throws Exception {
+        try {
+            return process(item);
+        } catch (Error e) {
+            throw new Exception(e.toString(), e);
         }
     }
 

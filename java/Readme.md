@@ -5,10 +5,27 @@ Used libraries
 
 **Build/runtime:** the project targets **Java 21 (LTS)** and the Docker images use
 `eclipse-temurin:21-jre`. It compiles cleanly against the bundled Crystal SDK jars under
-JDK 21. Note the Crystal RAS SDK in `lib/` is old; if it raises `InaccessibleObjectException`
-or similar at runtime under the JPMS strong encapsulation introduced in Java 17+, add the
-relevant `--add-opens java.base/<pkg>=ALL-UNNAMED` flags to the `java` command, or fall back
-to a Java 17 JRE.
+JDK 21.
+
+The Crystal SDK in `lib/` is old and uses JDK packages that Java 17 and later keep to
+themselves. `MANIFEST.MF` exports them (`Add-Exports`), so a jar built with that manifest starts
+with plain `java -jar CrystalCmd.jar`. A jar whose manifest was written by the build tool, such as
+Eclipse's runnable jar export, needs the same exports on the command line:
+
+```bash
+java --add-exports java.base/sun.security.action=ALL-UNNAMED \
+     --add-exports java.desktop/sun.awt.image=ALL-UNNAMED \
+     --add-exports java.xml/com.sun.org.apache.xml.internal.serialize=ALL-UNNAMED \
+     -jar CrystalCmd.jar
+```
+
+Without the first one every report fails with `IllegalAccessError: ... cannot access class
+sun.security.action.GetPropertyAction`. The Crystal jars refer to the other two as well. An
+`IllegalAccessError` asks for an export; an `InaccessibleObjectException` would ask for
+`--add-opens` (`Add-Opens` in the manifest) instead.
+
+Java 17 needs the same exports. Java 25 does not work: it no longer has
+`sun.security.action.GetPropertyAction`, and no flag brings it back.
 
 The Java server now matches the C# server's HTTP surface and security model.
 
