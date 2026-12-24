@@ -70,10 +70,10 @@ public static class ServiceableRule
     // reads. An analysis pushes nothing (null), and is routed on the shape alone.
     private static void TemplateReasons(ReportDefinition report, List<string> reasons, List<(string? Subreport, string Table)>? pushed)
     {
-        TableReasons("the report", report, reasons, pushed?.Where(t => string.IsNullOrEmpty(t.Subreport)).Select(t => t.Table), noneIsServed: false);
+        TableReasons("the report", report, reasons, pushed?.Where(t => t.Subreport is null).Select(t => t.Table), noneIsServed: false);
 
         var placed = PlacedSubreports(report);
-        var pushedTo = pushed?.Where(t => !string.IsNullOrEmpty(t.Subreport))
+        var pushedTo = pushed?.Where(t => !string.IsNullOrWhiteSpace(t.Subreport))
             .Select(t => (Subreport: PushedTo(t.Subreport!, t.Table, placed), t.Table)).ToList();
         foreach (var sub in AllSubreports(report).Where(s => s.Report is not null))
             TableReasons($"subreport {Name(sub)}", sub.Report!, reasons,
@@ -123,10 +123,11 @@ public static class ServiceableRule
         }
     }
 
-    // Every table the request pushes, with its subreport's name (null for the main report).
+    // Every table the request pushes, with its subreport's name (null for the main report). One
+    // pushed to a subreport with a blank name is nobody's: the backend skips it.
     private static List<(string? Subreport, string Table)> Pushed(Data data, IEnumerable<(string? SubReportName, string TableName)>? uploaded) =>
         data.DataTables.Keys.Concat(data.EmptyDataTables).Select(t => (Subreport: (string?)null, Table: t))
-            .Concat(data.SubReportDataTables.Concat(data.EmptySubReportDataTables).Select(s => (Subreport: (string?)s.ReportName, Table: s.TableName ?? string.Empty)))
+            .Concat(data.SubReportDataTables.Concat(data.EmptySubReportDataTables).Select(s => (Subreport: (string?)(s.ReportName ?? string.Empty), Table: s.TableName ?? string.Empty)))
             .Concat((uploaded ?? []).Select(t => (Subreport: t.SubReportName, Table: t.TableName)))
             .ToList();
 
@@ -152,9 +153,16 @@ public static class ServiceableRule
     // resolves it: the subreport of that name, or the template's only subreport when it has a
     // table of that name. Null when the template has no such subreport: the backend skips the
     // table with a warning, so it refuses nothing.
-    private static SubreportObject? PushedTo(string subreport, string table, List<SubreportObject> placed) =>
-        placed.FirstOrDefault(s => s.IsNamed(subreport))
-        ?? (placed.Count == 1 && Tables(placed[0].Report!).Contains(table, StringComparer.OrdinalIgnoreCase) ? placed[0] : null);
+    internal static SubreportObject? PushedTo(string subreport, string table, List<SubreportObject> placed)
+    {
+        // By the imported file's name first, then by the placed object's.
+        static string Bare(string n) => n.EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n;
+        static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        return placed.FirstOrDefault(s => Same(Name(s), subreport))
+            ?? placed.FirstOrDefault(s => Same(Bare(Name(s)), Bare(subreport.Trim())))
+            ?? placed.FirstOrDefault(s => Same(Bare(s.SubreportName), Bare(subreport.Trim())))
+            ?? (placed.Count == 1 && Tables(placed[0].Report!).Contains(table, StringComparer.OrdinalIgnoreCase) ? placed[0] : null);
+    }
 
     private static string Name(SubreportObject sub) => sub.ReportName.Length > 0 ? sub.ReportName : sub.SubreportName;
 

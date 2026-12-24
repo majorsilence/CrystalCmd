@@ -414,7 +414,7 @@ namespace Majorsilence.CrystalCmd.ClientTests
         private async Task CreatePdfFromReport(string reportPath, string pdfOutputPath, Data reportData)
         {
             using (var fstream = new FileStream(reportPath, FileMode.Open))
-            using (var fstreamOut = new FileStream(pdfOutputPath, FileMode.OpenOrCreate | FileMode.Append))
+            using (var fstreamOut = new FileStream(pdfOutputPath, FileMode.Create))
             {
                 var rpt = new Client.Report(ClientTest.BaseUrl, username: ClientTest.username, password: ClientTest.password);
                 using (var stream = await rpt.GenerateAsync(reportData, fstream))
