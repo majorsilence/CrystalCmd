@@ -113,7 +113,7 @@ public class CrystalCmdContainersTests
     {
         using var http = new HttpClient();
         await using var template = File.OpenRead(Path.Combine(TestContext.CurrentContext.TestDirectory, "several_tables_with_subreports.rpt"));
-        var analyzer = new ReportAnalyzer(template, http, _crystal!.Username, _crystal.Password, _crystal.BaseAddress.ToString());
+        var analyzer = new ReportAnalyzer(template, http, username: _crystal!.Username, password: _crystal.Password, serverUrl: _crystal.BaseAddress.ToString());
 
         var analysis = await analyzer.FullAnalysis();
 
