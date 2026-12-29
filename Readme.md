@@ -420,9 +420,13 @@ Three inputs decide, in this order:
    to the Crystal worker.
 
 A request that asks for `RptEngine` and fails the rule is refused with HTTP 400, naming every
-reason. It is never rendered wrong or sent somewhere else. Analysis requests (`/analyzer`)
-are routed the same way, on the template alone. The server logs each routing decision and
-its reason.
+reason. It is never rendered wrong or sent somewhere else. The server logs each routing
+decision and its reason.
+
+Analysis requests (`/analyzer`) have only a template and render nothing. When the server's
+default is `RptEngine`, the new worker analyzes every template it can parse, so a caller can
+ask which tables a report reads and then push them. `Auto` applies the rule to the template
+alone, and sends one that reads several tables to the Crystal worker.
 
 ## The serviceable rule
 

@@ -40,7 +40,8 @@ public sealed class BackendRefusedException : CrystalCmdException
 /// <summary>
 /// Chooses the backend for a request. Three inputs, in priority order: the request's own
 /// <see cref="Data.Backend"/>; the server's configured default; and for <see cref="RenderBackend.Auto"/>
-/// the serviceable rule, applied to the request and a parse of the template.
+/// the serviceable rule, applied to the request and a parse of the template. An analysis renders
+/// nothing, so a server that has chosen RptEngine analyzes any template the backend can parse.
 /// </summary>
 public static class BackendRouter
 {
@@ -63,7 +64,9 @@ public static class BackendRouter
 
             case RenderBackend.RptEngine:
             {
-                var serviceability = ServiceableRule.Evaluate(data, template, uploadedTables);
+                var serviceability = data is null
+                    ? ServiceableRule.EvaluateAnalysis(template)
+                    : ServiceableRule.Evaluate(data, template, uploadedTables);
                 if (!serviceability.Serviceable)
                     throw new BackendRefusedException(RenderBackend.RptEngine, serviceability);
                 return new RoutingDecision(RenderBackend.RptEngine, $"RptEngine, chosen by {origin}");

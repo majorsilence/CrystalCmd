@@ -53,6 +53,16 @@ public static class ServiceableRule
         return new Serviceability(reasons);
     }
 
+    /// <summary>
+    /// Whether the backend can analyze a template: any it can parse. The rest of the rule is
+    /// about rendering, and a caller may analyze a template to learn which tables to push.
+    /// </summary>
+    public static Serviceability EvaluateAnalysis(byte[] template)
+    {
+        if (template is null) throw new ArgumentNullException(nameof(template));
+        return new Serviceability(Parse(template, out string? failure) is null ? [failure!] : []);
+    }
+
     // The request half of the rule.
     private static void RequestReasons(Data? data, List<string> reasons)
     {
@@ -67,7 +77,7 @@ public static class ServiceableRule
     }
 
     // The template half of the rule: its shape, and whether the request pushes the tables it
-    // reads. An analysis pushes nothing (null), and is routed on the shape alone.
+    // reads. An analysis pushes nothing (null), and Auto routes it on the shape alone.
     private static void TemplateReasons(ReportDefinition report, List<string> reasons, List<(string? Subreport, string Table)>? pushed)
     {
         TableReasons("the report", report, reasons, pushed?.Where(t => t.Subreport is null).Select(t => t.Table), noneIsServed: false);

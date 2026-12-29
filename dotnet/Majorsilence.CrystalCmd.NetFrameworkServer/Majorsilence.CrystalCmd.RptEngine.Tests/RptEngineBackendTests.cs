@@ -277,4 +277,25 @@ public class RptEngineBackendTests
         var fromBytes = new RptEngineAnalyzer().Analyze(File.ReadAllBytes(Sample("the_dotnet_dataset_report_with_params_and_subreport.rpt")));
         Assert.That(fromBytes.Parameters, Is.EquivalentTo(response.Parameters));
     }
+
+    // Each table by name with its columns, for the report and for each subreport: what a
+    // caller needs to know which tables to push.
+    [Test]
+    public void Analyze_AReportOnSeveralTables_ListsEachWithItsColumns()
+    {
+        var response = new RptEngineAnalyzer().Analyze(Sample("several_tables_with_subreports.rpt"));
+
+        static string[] Tables(IEnumerable<FullReportAnalysisResponse.DataTableAnalysisDto> tables) =>
+            tables.Select(t => $"{t.DataTableName}: {string.Join(", ", t.ColumnNames)}").ToArray();
+        var subreports = response.SubReports.ToDictionary(s => s.SubreportName, s => Tables(s.DataTables));
+        string[] receipt = ["Company: CompanyName, Phone", "ReceiptLines: Item, Amount"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(Tables(response.DataTables), Is.EquivalentTo(receipt));
+            Assert.That(subreports.Keys, Is.EquivalentTo(new[] { "Taxes", "cardslip.rpt", "duplicate.rpt" }));
+            Assert.That(subreports["Taxes"], Is.EquivalentTo(new[] { "ReceiptTaxes: TaxName, TaxAmount" }));
+            Assert.That(subreports["cardslip.rpt"], Is.EquivalentTo(new[] { "CardPayment: Id, CardType", "SlipText: Lang, Thanks", "SlipCopy: PaymentId, Lang, CopyFor" }));
+            Assert.That(subreports["duplicate.rpt"], Is.EquivalentTo(receipt));
+        });
+    }
 }
