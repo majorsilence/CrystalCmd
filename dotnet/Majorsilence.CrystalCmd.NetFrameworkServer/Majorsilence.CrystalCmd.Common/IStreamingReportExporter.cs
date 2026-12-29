@@ -30,7 +30,7 @@ namespace Majorsilence.CrystalCmd.Common
             if (SegmentPaths.Count == 0) throw new ArgumentException("A table needs at least one segment.", nameof(segmentPaths));
         }
 
-        /// <summary>The table's name in the template, or its 1-based index.</summary>
+        /// <summary>The table's name in the template, or its index there, counted from 0.</summary>
         public string TableName { get; }
 
         /// <summary>The subreport it binds to; null for the main report.</summary>

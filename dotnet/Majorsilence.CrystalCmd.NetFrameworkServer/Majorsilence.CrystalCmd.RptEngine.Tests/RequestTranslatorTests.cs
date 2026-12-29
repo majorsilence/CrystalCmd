@@ -107,6 +107,53 @@ public class RequestTranslatorTests
         Assert.That(t.Warnings.Single(), Does.Contain("'Nowhere'"));
     }
 
+    // Crystal counts a report's tables from 0, and callers written against it push them so. A
+    // subreport's are counted apart from the main report's.
+    [Test]
+    public void TablesNumberedFromZero_AreCountedAsCrystalCountsThem()
+    {
+        var employee = new DataTableAnalysis { TableName = "Customer", ColumnNames = ["EMPLOYEE_ID"] };
+        var orders = new DataTableAnalysis { TableName = "Orders", ColumnNames = ["OrderNo"] };
+        var analysis = new ReportAnalysis
+        {
+            Parameters = [], ParametersExtended = new Dictionary<string, string>(), DataTables = [employee, orders], TableLinks = [], ReportObjects = [],
+            Subreports = [new SubreportAnalysis { SubreportName = "Sub", ObjectName = "Subreport1", Parameters = [], DataTables = [orders, employee] },
+                          new SubreportAnalysis { SubreportName = "Other", ObjectName = "Subreport2", Parameters = [], DataTables = [employee, orders] }]
+        };
+        var data = new Data();
+        data.AddData("0", EmployeeCsv);
+        data.SetEmptyTable("1");
+        data.SubReportDataTables.Add(SubreportCsv("Sub", "1", EmployeeCsv));
+        data.SetEmptyTable("Sub", "0");
+        data.SubReportDataTables.Add(SubreportCsv("Other", "1", EmployeeCsv));
+        data.SetEmptyTable("Other", "2");
+
+        var t = RequestTranslator.Translate(data, analysis);
+
+        static string[] Tables(IDictionary<string, DataTable> tables) =>
+            tables.Select(kv => $"{kv.Key} {kv.Value.Columns[0].ColumnName} {kv.Value.Rows.Count}").ToArray();
+        string[] expected = ["Customer EMPLOYEE_ID 2", "Orders OrderNo 0"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(Tables(t.Overrides.TableData), Is.EquivalentTo(expected));
+            Assert.That(Tables(t.Overrides.SubreportTableData["Sub"]), Is.EquivalentTo(expected));
+            Assert.That(Tables(t.Overrides.SubreportTableData["Other"]), Is.EquivalentTo(expected), "no table 0, so counted from 1");
+            Assert.That(t.Warnings, Is.Empty);
+        });
+    }
+
+    [Test]
+    public void ASingleTableNumberedZero_IsNotWarnedAbout()
+    {
+        var data = new Data();
+        data.AddData("0", EmployeeCsv);
+
+        var t = RequestTranslator.Translate(data, Analysis(("EMPLOYEE", ["EMPLOYEE_ID"])));
+
+        Assert.That(t.Overrides.Data!.Rows.Count, Is.EqualTo(2));
+        Assert.That(t.Warnings, Is.Empty);
+    }
+
     [Test]
     public void TwoTablesForTheSameCrystalTable_AreRefused()
     {

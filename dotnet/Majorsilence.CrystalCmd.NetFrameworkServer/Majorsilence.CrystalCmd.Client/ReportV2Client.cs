@@ -136,7 +136,7 @@ namespace Majorsilence.CrystalCmd.Client
             public TableData Data { get; }
         }
 
-        /// <summary>A main report table, by its name in the template or its 1-based index.</summary>
+        /// <summary>A main report table, by its name in the template or its index there, counted from 0.</summary>
         public ReportTables Add(string tableName, TableData data)
         {
             _entries.Add(new Entry(null, tableName, data));

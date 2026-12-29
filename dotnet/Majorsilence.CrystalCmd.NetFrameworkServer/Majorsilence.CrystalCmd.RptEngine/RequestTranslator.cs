@@ -34,8 +34,8 @@ public sealed class TranslatedRequest
 /// <summary>
 /// Turns a CrystalCmd request (<see cref="Data"/>) into the engine's
 /// <see cref="RuntimeOverrides"/> and <see cref="ExportFormat"/>, with the conventions the
-/// Crystal Reports worker's callers rely on: tables by name or 1-based index, matched
-/// case-insensitively; CSV tables in the client's header/type/rows format, or tables pushed
+/// Crystal Reports worker's callers rely on: tables by name, matched case-insensitively, or
+/// by index, the first being 0 when the request pushes a table 0 and 1 when not; CSV tables in the client's header/type/rows format, or tables pushed
 /// as data (<see cref="PushedTable"/>); an empty table built from the template's own columns;
 /// subreports named as the client names them. One table is the report's or subreport's
 /// flattened data; several are one per Crystal table, joined by the engine with the links the
@@ -56,11 +56,13 @@ public static class RequestTranslator
         var overrides = new RuntimeOverrides { RecordSelectionFormula = data.RecordSelectionFormula };
         var streamed = pushed ?? Array.Empty<PushedTable>();
 
+        int firstIndex = FirstIndex(data.DataTables.Keys.Concat(data.EmptyDataTables).Concat(streamed.Where(p => p.SubReportName is null).Select(p => p.TableName)));
+
         // The main report's tables, whichever way each arrived.
         var mainTables = data.DataTables.Select(kv => (Name: kv.Key, Label: "DataTables", Load: (Func<DataTable>)(() => CsvTableReader.CreateTableEtl(kv.Value))))
             .Concat(streamed.Where(p => p.SubReportName is null).Select(p => (Name: p.TableName, Label: "Tables", Load: p.Load)))
             .Concat(data.EmptyDataTables.Select(name => (Name: name, Label: "EmptyDataTables",
-                Load: (Func<DataTable>)(() => EmptyTable(name, analysis.DataTables, warnings, "EmptyDataTables")))))
+                Load: (Func<DataTable>)(() => EmptyTable(name, analysis.DataTables, firstIndex, warnings, "EmptyDataTables")))))
             .ToList();
 
         if (mainTables.Count == 1)
@@ -68,7 +70,7 @@ public static class RequestTranslator
             // One table is the report's data whatever it is called, as the Crystal runtime's
             // callers have always pushed it.
             var only = mainTables[0];
-            CheckTableName(only.Name, analysis.DataTables, warnings, only.Label);
+            CheckTableName(only.Name, analysis.DataTables, firstIndex, warnings, only.Label);
             overrides.Data = only.Load();
         }
         else if (mainTables.Count > 1)
@@ -76,7 +78,7 @@ public static class RequestTranslator
             // One table per Crystal table; the engine joins them with the template's links.
             foreach (var table in mainTables)
             {
-                var target = FindTable(table.Name, analysis.DataTables);
+                var target = FindTable(table.Name, analysis.DataTables, firstIndex);
                 if (target is null)
                 {
                     warnings.Add($"{table.Label}: the report has no table named '{table.Name}' (it has {string.Join(", ", analysis.DataTables.Select(t => t.TableName))}); it is not used");
@@ -154,18 +156,19 @@ public static class RequestTranslator
         {
             string target = subreport.Key.SubreportName;
             var tables = subreport.Key.DataTables;
+            int firstIndex = FirstIndex(subreport.Select(p => p.TableName));
             var distinct = subreport
-                .GroupBy(p => FindTable(p.TableName ?? string.Empty, tables)?.TableName ?? p.TableName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(p => FindTable(p.TableName ?? string.Empty, tables, firstIndex)?.TableName ?? p.TableName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                 .Select(g => OnePush(g.ToList(), g.Key, target, warnings))
                 .ToList();
             DataTable Load(SubreportPush push) => push.Load is null
-                ? EmptyTable(push.TableName ?? string.Empty, tables, warnings, $"EmptySubReportDataTables ({target})")
+                ? EmptyTable(push.TableName ?? string.Empty, tables, firstIndex, warnings, $"EmptySubReportDataTables ({target})")
                 : push.Load();
 
             if (distinct.Count == 1)
             {
                 if (!string.IsNullOrEmpty(distinct[0].TableName))
-                    CheckTableName(distinct[0].TableName!, tables, warnings, $"SubReportDataTables ({target})");
+                    CheckTableName(distinct[0].TableName!, tables, firstIndex, warnings, $"SubReportDataTables ({target})");
                 overrides.SubreportData[target] = Load(distinct[0]);
                 continue;
             }
@@ -174,7 +177,7 @@ public static class RequestTranslator
             var joined = overrides.SubreportTableData[target] = new Dictionary<string, DataTable>(StringComparer.OrdinalIgnoreCase);
             foreach (var push in distinct)
             {
-                if (FindTable(push.TableName ?? string.Empty, tables) is { } table)
+                if (FindTable(push.TableName ?? string.Empty, tables, firstIndex) is { } table)
                     joined[table.TableName] = Load(push);
                 else
                     warnings.Add($"SubReportDataTables ({target}): the subreport has no table named '{push.TableName}' (it has {string.Join(", ", tables.Select(t => t.TableName))}); it is not used");
@@ -217,26 +220,31 @@ public static class RequestTranslator
     // The engine has one flattened table, so whatever table the caller named receives the
     // data. The name is still checked against the template, as the Crystal runtime's
     // callers are told when a table is not found.
-    private static void CheckTableName(string name, IReadOnlyList<DataTableAnalysis> tables, List<string> warnings, string label)
+    private static void CheckTableName(string name, IReadOnlyList<DataTableAnalysis> tables, int first, List<string> warnings, string label)
     {
         if (tables.Count == 0) return;
-        if (FindTable(name, tables) is null)
+        if (FindTable(name, tables, first) is null)
             warnings.Add($"{label}: the report has no table named '{name}' (it has {string.Join(", ", tables.Select(t => t.TableName))}); the data is pushed to the report's single table anyway");
     }
 
-    private static DataTableAnalysis? FindTable(string name, IReadOnlyList<DataTableAnalysis> tables)
+    // The index the first table goes by in a request for one report. Crystal counts from 0,
+    // and so do callers written against it; a request that pushes no table 0 counts from 1.
+    private static int FirstIndex(IEnumerable<string?> names) =>
+        names.Any(n => int.TryParse(n, out int index) && index == 0) ? 0 : 1;
+
+    private static DataTableAnalysis? FindTable(string name, IReadOnlyList<DataTableAnalysis> tables, int first)
     {
         if (int.TryParse(name, out int index))
-            return index >= 1 && index <= tables.Count ? tables[index - 1] : null;
+            return index >= first && index - first < tables.Count ? tables[index - first] : null;
         return tables.FirstOrDefault(t => string.Equals(t.TableName, name, StringComparison.OrdinalIgnoreCase));
     }
 
     // An empty table with the template's own columns, so every field resolves and prints
     // nothing, which is what the Crystal runtime's callers get from an empty DataTable
     // built from the report's schema. Column types are not in the analysis; strings do.
-    private static DataTable EmptyTable(string name, IReadOnlyList<DataTableAnalysis> tables, List<string> warnings, string label)
+    private static DataTable EmptyTable(string name, IReadOnlyList<DataTableAnalysis> tables, int first, List<string> warnings, string label)
     {
-        var table = FindTable(name, tables) ?? (tables.Count == 1 ? tables[0] : null);
+        var table = FindTable(name, tables, first) ?? (tables.Count == 1 ? tables[0] : null);
         var dt = new DataTable();
         if (table is null)
         {
