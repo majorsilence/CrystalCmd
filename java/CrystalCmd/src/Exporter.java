@@ -1,3 +1,4 @@
+import com.crystaldecisions.sdk.occa.report.application.IReportClientDocument;
 import com.crystaldecisions.sdk.occa.report.application.ISubreportClientDocument;
 import com.crystaldecisions.sdk.occa.report.application.OpenReportOptions;
 import com.crystaldecisions.sdk.occa.report.application.ParameterFieldController;
@@ -51,7 +52,24 @@ public class Exporter {
         }
     }
 
+    /**
+     * Why the requested format cannot be made, or null when it can. The Crystal Java engine
+     * has no text export: it refuses both of its SDK's text formats for every report.
+     */
+    public static String formatRefusal(Data datafile) {
+        if (datafile != null && datafile.getExportAs() == ExportTypes.TEXT) {
+            return "Export type TEXT is not supported by the Java server: the Crystal Java engine has no text export."
+                    + " Use CSV, or the .NET server.";
+        }
+        return null;
+    }
+
     public ExportResult export(String reportPath, Data datafile) throws Exception {
+        String refusal = formatRefusal(datafile);
+        if (refusal != null) {
+            throw new UnsupportedOperationException(refusal);
+        }
+
         ReportClientDocument doc = new ReportClientDocument();
         doc.setReportAppServer(ReportClientDocument.inprocConnectionString);
         doc.open(reportPath, OpenReportOptions._openAsReadOnly);
@@ -89,8 +107,6 @@ public class Exporter {
                 return ReportExportFormat.recordToMSExcel;
             case RichText:
                 return ReportExportFormat.RTF;
-            case TEXT:
-                return ReportExportFormat.text;
             case WordDoc:
                 return ReportExportFormat.MSWord;
             case PDF:
@@ -112,8 +128,6 @@ public class Exporter {
                 return new String[]{"xls", "application/vnd.ms-excel"};
             case RichText:
                 return new String[]{"rtf", "application/rtf"};
-            case TEXT:
-                return new String[]{"txt", "text/plain"};
             case WordDoc:
                 return new String[]{"doc", "application/msword"};
             case PDF:
@@ -352,8 +366,11 @@ public class Exporter {
 
     private void setParameterValue(ReportClientDocument doc, String reportName, String name, JsonElement val)
             throws Exception {
+        // The main report does not list its subreports' parameters, so a subreport's are looked
+        // up in the subreport. The values of both are set through the main report.
+        IReportClientDocument owner = isEmpty(reportName) ? doc : doc.getSubreportController().getSubreport(reportName);
         ParameterFieldController controller = doc.getDataDefController().getParameterFieldController();
-        for (Object o : doc.getDataDefController().getDataDefinition().getParameterFields()) {
+        for (Object o : owner.getDataDefController().getDataDefinition().getParameterFields()) {
             com.crystaldecisions.sdk.occa.report.data.IParameterField field =
                     (com.crystaldecisions.sdk.occa.report.data.IParameterField) o;
             if (field.getParameterType() != ParameterFieldType.reportParameter) {
@@ -398,6 +415,7 @@ public class Exporter {
             }
             return;
         }
+        System.out.println("Exporter: parameter not found: " + (isEmpty(reportName) ? "" : reportName + ".") + name);
     }
 
     // The text of a parameter value. A whole number has no decimal point, whether it was sent

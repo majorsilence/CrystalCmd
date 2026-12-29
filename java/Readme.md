@@ -39,7 +39,8 @@ The Java server now matches the C# server's HTTP surface and security model.
 
 Rendering supports the full `Data` payload (parameters, sub-report data/parameters, record
 selection formula, formula-field text, suppress, can-grow, resize, sort, move objects) and
-all export formats (PDF, Excel, Excel-data-only, Word, RTF, Text, CSV, Crystal). Both a
+these export formats: PDF, Excel, Excel-data-only, Word, RTF, CSV and Crystal. Text is
+answered with `400`: the Crystal Java engine has no text export, the .NET server does. Both a
 gzip-compressed `StreamedRequest` JSON body and `multipart/form-data` are accepted.
 
 > SDK note: `Data.ObjectText` is not applied — the Java RAS SDK exposes `ITextObject` as

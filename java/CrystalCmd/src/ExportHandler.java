@@ -33,8 +33,18 @@ public class ExportHandler implements HttpHandler {
         }
     }
 
-    private void handleSynchronous(HttpExchange exchange) throws Exception {
+    // A format the engine cannot make is refused here, before it is queued.
+    private static RequestReader.ReadResult readRequest(HttpExchange exchange) throws Exception {
         RequestReader.ReadResult input = RequestReader.read(exchange, false);
+        String refusal = Exporter.formatRefusal(input.reportData);
+        if (refusal != null) {
+            throw new RequestReader.BadRequestException(400, refusal);
+        }
+        return input;
+    }
+
+    private void handleSynchronous(HttpExchange exchange) throws Exception {
+        RequestReader.ReadResult input = readRequest(exchange);
         WorkQueue queue = WorkQueue.createDefault(CHANNEL);
         queue.enqueue(QueueItem.create(input.id, input.template, input.reportData));
 
@@ -52,7 +62,7 @@ public class ExportHandler implements HttpHandler {
     }
 
     private void handlePollPost(HttpExchange exchange) throws Exception {
-        RequestReader.ReadResult input = RequestReader.read(exchange, false);
+        RequestReader.ReadResult input = readRequest(exchange);
         WorkQueue queue = WorkQueue.createDefault(CHANNEL);
         queue.enqueue(QueueItem.create(input.id, input.template, input.reportData));
         String handle = PollTokenProtector.protect(input.id, HttpUtil.owner(exchange));
