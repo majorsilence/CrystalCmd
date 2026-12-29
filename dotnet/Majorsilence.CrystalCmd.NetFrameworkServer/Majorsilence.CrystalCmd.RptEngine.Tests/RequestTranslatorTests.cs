@@ -89,7 +89,7 @@ public class RequestTranslatorTests
         Assert.That(t.Overrides.Data.Rows.Count, Is.EqualTo(0));
     }
 
-    // Roadmap 3.3 (#68): several main tables are one per Crystal table, by name or 1-based
+    // Roadmap 3.3 (#68): several main tables are one per Crystal table, by name or
     // index, for the engine to join with the template's links.
     [Test]
     public void SeveralTables_AreOnePerCrystalTable_ByNameOrIndex()
@@ -338,7 +338,7 @@ public class RequestTranslatorTests
     }
 
     // One table is a subreport's data whatever it is called; several are one per Crystal
-    // table, by name or 1-based index, which the engine joins with the subreport's links.
+    // table, by name or index, which the engine joins with the subreport's links.
     [Test]
     public void SeveralTablesForOneSubreport_GoToItsTablesByName()
     {
