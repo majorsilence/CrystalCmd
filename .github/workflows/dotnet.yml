@@ -147,9 +147,14 @@ jobs:
     # The API image takes the API from a release's zip, which does not hold this commit's code.
     # So the image is built as released first, to test its Dockerfile and download, then again
     # with this commit's API in place of the stage that downloads the zip.
+    # The released one is the latest published release, not the Dockerfile's default: a version
+    # bump sets the default to a release that does not exist until the bump is merged and tagged.
     - name: Build the API image
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
-        docker build -f dotnet/docker/Dockerfile.crystalcmd.apionly -t crystalcmd-api-only:released dotnet/docker
+        tag=$(gh release view --repo majorsilence/CrystalCmd --json tagName --jq .tagName)
+        docker build -f dotnet/docker/Dockerfile.crystalcmd.apionly --build-arg "A_CRYSTALCMD_VERSION=${tag#v}" --build-arg "A_CRYSTALCMD_TAG=$tag" -t crystalcmd-api-only:released dotnet/docker
         dotnet publish dotnet/Majorsilence.CrystalCmd.NetFrameworkServer/Majorsilence.CrystalCmd.Server --configuration Release --framework net10.0 --output "$RUNNER_TEMP/api/CrystalCMD/Majorsilence.CrystalCmd.Server"
         docker build -f dotnet/docker/Dockerfile.crystalcmd.apionly --build-context "download=$RUNNER_TEMP/api" -t crystalcmd-api-only:ci dotnet/docker
     # The Testcontainers package that other repositories test their reports with, on the two
