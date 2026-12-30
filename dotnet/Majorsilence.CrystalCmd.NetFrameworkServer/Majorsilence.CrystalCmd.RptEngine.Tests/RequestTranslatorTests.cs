@@ -142,6 +142,22 @@ public class RequestTranslatorTests
         });
     }
 
+    // The table 0 may come as data while the others come as CSV.
+    [Test]
+    public void AStreamedTableNumberedZero_IsTheFirstTable()
+    {
+        var orders = new DataTable();
+        var data = new Data();
+        data.AddData("1", EmployeeCsv);
+
+        var t = RequestTranslator.Translate(data, Analysis(("Orders", ["OrderNo"]), ("Customer", ["EMPLOYEE_ID"])),
+            [new PushedTable("0", null, () => orders)]);
+
+        Assert.That(t.Overrides.TableData.Keys, Is.EquivalentTo(new[] { "Orders", "Customer" }));
+        Assert.That(t.Overrides.TableData["Orders"], Is.SameAs(orders));
+        Assert.That(t.Warnings, Is.Empty);
+    }
+
     [Test]
     public void ASingleTableNumberedZero_IsNotWarnedAbout()
     {

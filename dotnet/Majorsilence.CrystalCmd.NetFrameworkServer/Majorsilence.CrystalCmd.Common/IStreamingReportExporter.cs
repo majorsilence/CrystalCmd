@@ -30,7 +30,11 @@ namespace Majorsilence.CrystalCmd.Common
             if (SegmentPaths.Count == 0) throw new ArgumentException("A table needs at least one segment.", nameof(segmentPaths));
         }
 
-        /// <summary>The table's name in the template, or its index there, counted from 0.</summary>
+        /// <summary>
+        /// The table's name in the template, or its index there, counted from 0. The RptEngine
+        /// worker counts from 1 when no table of the report is sent as 0; the main report and
+        /// each subreport are looked at separately.
+        /// </summary>
         public string TableName { get; }
 
         /// <summary>The subreport it binds to; null for the main report.</summary>

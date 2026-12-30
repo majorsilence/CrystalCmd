@@ -198,8 +198,9 @@ classes are marked `[Obsolete]`.
 Segments are numbered from 0 with none skipped, and every segment of a table has the same
 columns; submit refuses anything else and says which. A table is named as in v1: by its name
 in the template, or by its index there, counted from 0. (The RptEngine worker counts from 1
-when the request pushes no table `0`.) A body that is not an Arrow stream, is the Arrow *file*
-format, or has a column a report cannot bind (lists, structs, maps) is refused when it
+when the request pushes no table `0`, looking at the main report and each subreport
+separately.) A body that is not an Arrow stream, is the Arrow *file* format, or has a column
+a report cannot bind (lists, structs, maps) is refused when it
 arrives, naming the column. Supported column types: strings (and dictionary-encoded
 strings), booleans, 8–64-bit integers, float, double, decimal, timestamps (zoned ones read as
 UTC), dates, times and binary.
