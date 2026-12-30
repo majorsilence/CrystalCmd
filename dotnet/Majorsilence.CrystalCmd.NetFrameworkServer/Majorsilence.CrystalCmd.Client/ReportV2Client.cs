@@ -136,13 +136,18 @@ namespace Majorsilence.CrystalCmd.Client
             public TableData Data { get; }
         }
 
-        /// <summary>A main report table, by its name in the template or its 1-based index.</summary>
+        /// <summary>
+        /// A main report table, by its name in the template or its index there, counted from 0.
+        /// The RptEngine worker counts from 1 when no table of the report is sent as 0; the main
+        /// report and each subreport are looked at separately.
+        /// </summary>
         public ReportTables Add(string tableName, TableData data)
         {
             _entries.Add(new Entry(null, tableName, data));
             return this;
         }
 
+        /// <summary>A subreport's table, named or numbered as in <see cref="Add"/>.</summary>
         public ReportTables AddSubReport(string subReportName, string tableName, TableData data)
         {
             _entries.Add(new Entry(subReportName, tableName, data));

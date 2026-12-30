@@ -57,6 +57,27 @@ public class RoutingTests
         Assert.That(result.ToString(), Does.Contain("subreport cardslip.rpt reads 3 tables and the request pushes 2 of them, without SlipCopy").And.Contain("WordDoc"));
     }
 
+    // A table may go by its index, from 0 as Crystal counts, or from 1 when none is 0.
+    [TestCase("0", "1", null)]
+    [TestCase("1", "2", null)]
+    [TestCase("0", "ReceiptLines", null)]
+    [TestCase("0", "2", "ReceiptLines")]
+    [TestCase("1", "Company", "ReceiptLines")]
+    public void Rule_CountsTablesPushedByIndex(string first, string second, string? missing)
+    {
+        var data = new Data();
+        data.SetEmptyTable(first);
+        data.SetEmptyTable(second);
+        data.SetEmptyTable("cardslip.rpt", "0");
+        data.SetEmptyTable("cardslip.rpt", "1");
+        data.SetEmptyTable("cardslip.rpt", "2");
+
+        var result = ServiceableRule.Evaluate(data, Template(Receipt));
+
+        Assert.That(result.ToString(), missing is null ? Is.EqualTo("serviceable")
+            : Does.Contain($"the report reads 2 tables and the request pushes 1 of them, without {missing}"));
+    }
+
     // Its one subreport, the_dotnet_dataset_report.rpt, reads the table EMPLOYEE.
     private const string WithOneSubreport = "thereport_with_subreport_with_dotnet_dataset.rpt";
 

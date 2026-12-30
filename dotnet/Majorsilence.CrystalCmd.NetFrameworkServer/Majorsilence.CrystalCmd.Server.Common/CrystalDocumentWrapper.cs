@@ -630,8 +630,7 @@ namespace Majorsilence.CrystalCmd.Server.Common
         private void SetDataSource(int idx, DataTable val, ReportDocument rpt)
         {
             int tableCount = rpt.Database.Tables.Count;
-            // crystal indexes start at 1
-            if (idx > tableCount)
+            if (idx >= tableCount)
             {
                 _logger.LogWarning("Table not found: {TableName} ({TraceId})", idx, _traceId);
                 return;

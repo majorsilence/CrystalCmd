@@ -108,7 +108,9 @@ public static class ServiceableRule
         }
 
         var listed = Tables(report);
-        var pushed = pushedTables.Select(name => TableName(name, listed)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var names = pushedTables.ToList();
+        int first = names.Any(n => int.TryParse(n, out int i) && i == 0) ? 0 : 1;
+        var pushed = names.Select(name => TableName(name, listed, first)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (read.Count <= 1 || (pushed.Count == 0 && noneIsServed)) return;
         var missing = read.Where(t => !pushed.Contains(t)).ToList();
         if (missing.Count > 0)
@@ -155,9 +157,10 @@ public static class ServiceableRule
     // Those the report takes a field from or links: the backend leaves the others out.
     private static List<string> TablesRead(ReportDefinition report) => Tables(report).Where(report.ReadsTable).ToList();
 
-    // A pushed table's name, or the name of the table its 1-based index stands for.
-    private static string TableName(string? pushed, List<string> tables) =>
-        int.TryParse(pushed, out int index) && index >= 1 && index <= tables.Count ? tables[index - 1] : pushed ?? string.Empty;
+    // A pushed table's name, or the name of the table its index stands for. The first table is
+    // 0 in a request that pushes a table 0, as in Crystal, and 1 in any other.
+    private static string TableName(string? pushed, List<string> tables, int first) =>
+        int.TryParse(pushed, out int index) && index >= first && index - first < tables.Count ? tables[index - first] : pushed ?? string.Empty;
 
     // Where a table pushed to a subreport goes, resolved as the backend's RequestTranslator
     // resolves it: the subreport of that name, or the template's only subreport when it has a
